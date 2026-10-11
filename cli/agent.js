@@ -28,10 +28,10 @@ Rules:
 - Report failures in the first sentence of your reply.
 `;
 
-function truncateToolResult(result) {
+function truncateToolResult(result, limit = MAX_TOOL_RESULT_CHARS) {
   const serialized = JSON.stringify(result);
 
-  if (serialized.length <= MAX_TOOL_RESULT_CHARS) {
+  if (serialized.length <= limit) {
     return serialized;
   }
 
@@ -42,7 +42,7 @@ function truncateToolResult(result) {
     for (const item of result) {
       const itemText = JSON.stringify(item);
 
-      if (size + itemText.length > MAX_TOOL_RESULT_CHARS) {
+      if (size + itemText.length > limit) {
         break;
       }
 
@@ -59,7 +59,7 @@ function truncateToolResult(result) {
     });
   }
 
-  return serialized.slice(0, MAX_TOOL_RESULT_CHARS) + '...[truncated]';
+  return serialized.slice(0, limit) + '...[truncated]';
 }
 
 function logTiming(line) {
@@ -263,7 +263,7 @@ class Agent {
           role: 'tool',
           tool_call_id: call.id,
           name,
-          content: truncateToolResult(toolResult)
+          content: truncateToolResult(toolResult, name === 'read_file' ? 12000 : MAX_TOOL_RESULT_CHARS)
         });
       }
 

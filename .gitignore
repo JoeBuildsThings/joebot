@@ -6,3 +6,5 @@ data/
 *.log
 .DS_Store
 ghp_*
+joebot-timing.log
+*.bak*

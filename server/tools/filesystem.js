@@ -80,10 +80,24 @@ async function resolveSafePath(inputPath) {
   return resolved;
 }
 
-export async function readFile(inputPath) {
+const MAX_READ_LINES = 150;
+
+export async function readFile(inputPath, startLine = 1, endLine) {
   const target = await resolveSafePath(inputPath);
-  const content = await fs.readFile(target, 'utf8');
-  return {path: inputPath, content};
+  const text = await fs.readFile(target, 'utf8');
+  const all = text.split('\n');
+  const total = all.length;
+  const from = Math.max(1, Number(startLine) || 1);
+  const to = Math.min(total, Number(endLine) || total, from + MAX_READ_LINES);
+  const body = ['', ...all]
+    .slice(from, to + 1)
+    .map((line, i) => (from + i) + ': ' + line)
+    .join('\n');
+  const more =
+    to < total
+      ? '\n[Showing lines ' + from + ' to ' + to + ' of ' + total + '. Call read_file again with start_line ' + (to + 1) + ' for more.]'
+      : '';
+  return {path: inputPath, content: body + more, totalLines: total};
 }
 
 export async function writeFile(inputPath, content) {

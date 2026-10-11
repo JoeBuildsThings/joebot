@@ -13,12 +13,14 @@ export const tools = {
     parameters: {
       type: 'object',
       properties: {
-        path: {type: 'string', description: 'Path of the file to read. Can be relative to the project, or an absolute path like ~/storage/downloads/file.txt.'}
+        path: {type: 'string', description: 'Path of the file to read. Can be relative to the project, or an absolute path like ~/storage/downloads/file.txt.'},
+        start_line: {type: 'number', description: 'First line to read, starting at 1. Default 1.'},
+        end_line: {type: 'number', description: 'Last line to read. Default is up to 150 lines from start_line.'}
       },
       required: ['path'],
       additionalProperties: false
     },
-    execute: ({path}) => filesystem.readFile(path)
+    execute: ({path, start_line, end_line}) => filesystem.readFile(path, start_line, end_line)
   },
 
   write_file: {

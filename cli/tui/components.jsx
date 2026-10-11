@@ -220,24 +220,71 @@ function ToolLine({event}) {
   );
 }
 
+const FENCE = '\x60\x60\x60';
+const CODE_COLOR = '#E5C07B';
+
+function Inline({text}) {
+  const parts = String(text).split('\x60');
+  return (
+    <Text>
+      {parts.map((part, i) =>
+        i % 2 === 1 ? (
+          <Text key={i} color={CYAN}>
+            {part}
+          </Text>
+        ) : (
+          part
+        )
+      )}
+    </Text>
+  );
+}
+
 function Reply({text}) {
-  const lines = String(text || '').split('\n');
-  const out = [];
-  let inCode = false;
-  lines.forEach((line, i) => {
-    if (line.trim().startsWith('```')) {
-      inCode = !inCode;
-      return;
+  const blocks = [];
+  let code = null;
+  for (const line of String(text || '').split('\n')) {
+    const fenced = line.trim().startsWith(FENCE);
+    if (fenced && !code) {
+      code = {lang: line.trim().slice(3).trim(), rows: []};
+    } else if (fenced && code) {
+      blocks.push(code);
+      code = null;
+    } else if (code) {
+      code.rows.push(line);
+    } else {
+      blocks.push({line});
     }
-    out.push(
-      <Text key={i} color={inCode ? '#E5C07B' : undefined}>
-        {line || ' '}
-      </Text>
-    );
-  });
+  }
+  if (code) {
+    blocks.push(code);
+  }
   return (
     <Box flexDirection="column" flexGrow={1}>
-      {out}
+      {blocks.map((block, i) =>
+        block.rows ? (
+          <Box
+            key={i}
+            flexDirection="column"
+            borderStyle="round"
+            borderColor="gray"
+            paddingX={1}
+          >
+            <Text dimColor>{block.lang || 'code'}</Text>
+            {block.rows.map((row, j) => (
+              <Text key={j} color={CODE_COLOR}>
+                {row || ' '}
+              </Text>
+            ))}
+          </Box>
+        ) : block.line.startsWith('#') ? (
+          <Text key={i} bold>
+            {block.line.replace(/^#+\s*/, '')}
+          </Text>
+        ) : (
+          <Inline key={i} text={block.line || ' '} />
+        )
+      )}
     </Box>
   );
 }
@@ -305,9 +352,17 @@ export function Live({item, paused, text}) {
     paused || avail < 9 ? 0 : Math.min(events.length, avail >= 20 ? 2 : 1);
   const budget = paused ? 0 : Math.max(0, Math.min(14, avail - 2 - showTools * 3));
   const w = Math.max(10, width() - 4);
-  const rows = text
-    ? wrapRows(text, w).filter(row => !row.trim().startsWith('```'))
-    : [];
+  let inFence = false;
+  const rows = [];
+  if (text) {
+    for (const row of wrapRows(text, w)) {
+      if (row.trim().startsWith(FENCE)) {
+        inFence = !inFence;
+      } else {
+        rows.push({row, code: inFence});
+      }
+    }
+  }
   const tail = budget >= 2 ? rows.slice(Math.max(0, rows.length - budget)) : [];
   const shown = events.slice(Math.max(0, events.length - showTools));
   return (
@@ -316,8 +371,10 @@ export function Live({item, paused, text}) {
       {shown.map((event, i) => (
         <ToolLine key={i} event={event} />
       ))}
-      {tail.map((row, i) => (
-        <Text key={i}>{'  ' + row}</Text>
+      {tail.map((r, i) => (
+        <Text key={i} color={r.code ? CODE_COLOR : undefined}>
+          {'  ' + r.row}
+        </Text>
       ))}
       {paused ? null : <Working label="Working" />}
     </Box>
