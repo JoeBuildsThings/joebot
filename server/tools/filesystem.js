@@ -87,10 +87,24 @@ export async function resolveSafePath(inputPath) {
 }
 
 const MAX_READ_LINES = 150;
+export const MAX_TEXT_BYTES = 2 * 1024 * 1024;
+
+// Reading whole huge or binary files can stall a 4 GB machine for nothing.
+export async function readTextFile(target, maxBytes = MAX_TEXT_BYTES) {
+  const stat = await fs.stat(target);
+  if (stat.size > maxBytes) {
+    throw new Error(`File is ${Math.round(stat.size / 1048576)} MB, over the ${Math.round(maxBytes / 1048576)} MB text limit.`);
+  }
+  const buffer = await fs.readFile(target);
+  if (buffer.subarray(0, 8192).includes(0)) {
+    throw new Error('File looks binary, not text.');
+  }
+  return buffer.toString('utf8');
+}
 
 export async function readFile(inputPath, startLine = 1, endLine) {
   const target = await resolveSafePath(inputPath);
-  const text = await fs.readFile(target, 'utf8');
+  const text = await readTextFile(target);
   const all = text.split('\n');
   const total = all.length;
   const from = Math.max(1, Number(startLine) || 1);
