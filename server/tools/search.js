@@ -1,5 +1,6 @@
 import {promises as fs} from 'fs';
 import path from 'path';
+import {resolveSafePath} from './filesystem.js';
 
 const PROJECT_ROOT = process.cwd();
 const IGNORED_DIRS = new Set(['node_modules', '.git', 'data']);
@@ -17,7 +18,7 @@ async function walk(directory, query, results) {
       return;
     }
 
-    if (entry.name.startsWith('.') || IGNORED_DIRS.has(entry.name)) {
+    if (entry.name.startsWith('.') || IGNORED_DIRS.has(entry.name) || entry.isSymbolicLink()) {
       continue;
     }
 
@@ -52,7 +53,7 @@ async function walk(directory, query, results) {
 }
 
 export async function searchCode(query, relativePath = '.') {
-  const target = path.resolve(PROJECT_ROOT, relativePath);
+  const target = await resolveSafePath(relativePath || '.');
   const results = [];
 
   await walk(target, query, results);
