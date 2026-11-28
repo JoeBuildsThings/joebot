@@ -18,8 +18,6 @@ import {
   deleteConversation
 } from './conversations/manager.js';
 
-import {extractExplicitMemory} from './ai/memory.js';
-
 import {
   getMemories,
   removeMemory,
@@ -116,7 +114,6 @@ app.post('/api/chats/:id/messages', async (req, res) => {
     }
 
     setLastUserText(message);
-    const memorySaved = Boolean(extractExplicitMemory(message));
 
     const messages = [
       ...chat.messages.map(item => ({
@@ -137,8 +134,7 @@ app.post('/api/chats/:id/messages', async (req, res) => {
       chat: updatedChat,
       reply: result.reply,
       provider: result.provider,
-      model: result.model,
-      memorySaved
+      model: result.model
     });
   } catch (error) {
     console.error('[JOEBOT] Chat error:', error.message);
