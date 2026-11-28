@@ -14,6 +14,20 @@ export const platformName = isTermux
       : 'Linux';
 export const shellName = isWindows ? 'cmd.exe' : 'sh';
 
+export const homeDir = os.homedir();
+
+// Phone storage exists only on Termux after termux-setup-storage.
+export const storageLink = isTermux ? path.join(homeDir, 'storage', 'shared') : null;
+
+// Paths the shell must not reach outside the project, besides the home folder.
+export const shellPrivateRoots = isTermux ? ['/sdcard', '/storage', '/data/data'] : [];
+
+export const fileToolScope = isTermux
+  ? 'the project folder or the phone shared storage (~/storage/shared and subfolders like downloads, dcim, pictures)'
+  : 'the project folder';
+
+export const pathExample = isTermux ? 'a project relative path or ~/storage/downloads/file.txt' : 'a project relative path';
+
 export function environmentBlock() {
   const lines = [
     'ENVIRONMENT',
@@ -21,10 +35,8 @@ export function environmentBlock() {
     `Shell for run_command: ${shellName}`,
     `Project folder: ${process.cwd()}`
   ];
-  if (isTermux) {
-    lines.push(
-      'Phone storage: ~/storage/downloads, ~/storage/dcim, ~/storage/pictures, ~/storage/music, ~/storage/movies, ~/storage/shared'
-    );
+  if (storageLink) {
+    lines.push('Phone storage: ~/storage/shared and its subfolders such as downloads, dcim, pictures, music, movies');
   }
   if (projectRootProblem) {
     lines.push(`File and shell tools are off: ${projectRootProblem}`);
