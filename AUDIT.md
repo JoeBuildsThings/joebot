@@ -76,7 +76,7 @@ Severity: critical, high, medium, low. Status is open unless noted.
 | W1 | server/index.js:21 | Web server imports ./ai/memory.js, deleted in 423500e, so `npm start` crashes on boot. Proven. | Remove the import and the extractExplicitMemory call. | fixed |
 | W2 | server/index.js:37 | No Host header check on the localhost API, so a DNS rebinding page can read chats and memory. | Reject requests whose Host is not 127.0.0.1:8765 or localhost:8765. | fixed |
 | K1 | server/tools/composio.js:61 to :66, :79 | Composio actions always execute with empty arguments, so most actions cannot work. | Return the action schema to the model and execute with model supplied arguments. | fixed, verified with a fake client only (no Composio key) |
-| K2 | server/config/models.js:3 | Puter is first in the fallback order but AGENTS.md lists only groq, openrouter and gemini. | Your decision: keep, move last, or remove. Not changed. | open, needs decision |
+| K2 | server/config/models.js:3 | Puter is first in the fallback order but AGENTS.md lists only groq, openrouter and gemini. | Your decision: keep, move last, or remove. Not changed. | fixed, Puter kept as last fallback per your call |
 
 ### Low
 

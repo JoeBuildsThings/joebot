@@ -2,7 +2,7 @@
 
 ## Project
 
-joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling agent with multi provider fallback (groq, openrouter, gemini).
+joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling agent with multi provider fallback in this order: groq, openrouter, gemini, then puter as the last resort.
 
 ## Environment constraints
 
