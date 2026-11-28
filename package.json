@@ -4,7 +4,7 @@
   "description": "Terminal AI agent with tool calling, approval gated file and shell access, web search and multi provider fallback.",
   "main": "index.js",
   "scripts": {
-    "test": "node --test 'test/*.test.js'",
+    "test": "node --import tsx --test 'test/*.test.js'",
     "start": "node server/index.js",
     "dev": "nodemon server/index.js"
   },

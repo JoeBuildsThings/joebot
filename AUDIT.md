@@ -117,7 +117,7 @@ Severity: critical, high, medium, low. Status is open unless noted.
 | DF8 | Dogfood task b | Asked to write and run a file, the model replied "Shall I create broken.js?" instead of acting, doubling the approval the card already gives. | Dev rules now say to call the tool in the same reply, since the card is the confirmation. Rerun twice: write, run, exit 1, fix, exit 0. | fixed |
 | DF9 | Dogfood task b | A failing command showed a bare "exit 1": the summary read stdout, and the error was on stderr. | Show the error line from stderr when a command fails. | fixed || fixed |
 | DF10 | Dogfood task a rerun | The dash cleaner ate the separator after inline code ("getToolDefinitions()OpenAI"), because its line start rule anchored at each code split fragment; markdown table separator rows drew lines of dashes; and the cleaner's own source held raw dash characters. | Anchor only at real line starts, skip table separator rows when rendering, write dash characters as escapes. | fixed |
-| DF11 | Dogfood task d at 40 columns | Ink keeps a leading space on some wrapped reply lines, so a continuation can sit one column off. | Cosmetic. Would need custom wrapping for all reply text. | open, low |
+| DF11 | Dogfood task d at 40 columns | Ink keeps the space at each wrap point, so most wrapped reply lines on a phone started one column off. | Prose is wrapped by JOEBOT word by word, keeping inline code and bold spans whole. Recaptured live: 0 misaligned lines. | fixed |
 | DF3 | Live P3 check | openai/gpt-oss-120b:free was withdrawn; earlier test turns that failed over to OpenRouter ran on the paid model and cost about 0.4 cents. | Free default plus a guard refusing ids without :free. | fixed |
 
 ### Dogfood runs

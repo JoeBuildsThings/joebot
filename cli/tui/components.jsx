@@ -263,9 +263,7 @@ function ToolLine({event}) {
     return (
       <Box>
         <Text color={ACCENT}>{g.dot} </Text>
-        <Box width={width - 2}>
-          <Inline text={event.text} />
-        </Box>
+        <Prose text={event.text} width={width - 2} />
       </Box>
     );
   }
@@ -305,6 +303,49 @@ function Inline({text}) {
         return part;
       })}
     </Text>
+  );
+}
+
+// Ink's wrapper keeps the space at each break, so wrapped lines started one
+// column off. Prose is wrapped here instead, word by word, keeping inline
+// code and bold spans whole and measuring them without their markers.
+const TOKEN = /`[^`]*`\S*|\*\*[^*]+\*\*\S*|\S+/g;
+
+function visibleLength(token) {
+  return token.replace(/`/g, '').replace(/\*\*/g, '').length;
+}
+
+export function wrapInline(text, width) {
+  const rows = [];
+  let row = '';
+  let length = 0;
+  for (const token of String(text).match(TOKEN) || []) {
+    const size = visibleLength(token);
+    if (length && length + 1 + size > width) {
+      rows.push(row);
+      row = token;
+      length = size;
+    } else {
+      row = row ? `${row} ${token}` : token;
+      length = length ? length + 1 + size : size;
+    }
+  }
+  rows.push(row);
+  return rows;
+}
+
+function Prose({text, width, lead = ''}) {
+  const rows = wrapInline(text, Math.max(8, width - lead.length));
+  const pad = ' '.repeat(lead.length);
+  return (
+    <Box flexDirection="column">
+      {rows.map((row, i) => (
+        <Text key={i}>
+          {i === 0 ? lead : pad}
+          <Inline text={row || ' '} />
+        </Text>
+      ))}
+    </Box>
   );
 }
 
@@ -397,17 +438,9 @@ function Reply({text}) {
         }
         const bullet = line.match(/^(\s*)[-*+]\s+(.*)$/);
         if (bullet) {
-          const lead = `${bullet[1]}${g.bullet} `;
-          return (
-            <Box key={i}>
-              <Text>{lead}</Text>
-              <Box width={Math.max(8, inner - lead.length)}>
-                <Inline text={bullet[2]} />
-              </Box>
-            </Box>
-          );
+          return <Prose key={i} text={bullet[2]} width={inner} lead={`${bullet[1]}${g.bullet} `} />;
         }
-        return <Inline key={i} text={line || ' '} />;
+        return line.trim() ? <Prose key={i} text={line} width={inner} lead={line.match(/^\s*/)[0]} /> : <Text key={i}> </Text>;
       })}
     </Box>
   );
