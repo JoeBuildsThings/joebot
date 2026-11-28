@@ -47,3 +47,9 @@ test('a user cancel stops at once and tries no other provider', async () => {
   );
   assert.equal(calls.length, 1);
 });
+
+test('OpenRouter refuses paid model ids', async () => {
+  const openrouter = await import('../server/ai/providers/openrouter.js');
+  globalThis.fetch = () => assert.fail('must not call the network');
+  await assert.rejects(openrouter.generate({model: 'openai/gpt-oss-120b', messages: []}), /not a free model/);
+});

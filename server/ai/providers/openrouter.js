@@ -7,6 +7,11 @@ export async function generate({messages, model, tools, toolChoice, signal}) {
     throw error;
   }
 
+  // Free tiers only: a model id without :free is billed per token.
+  if (!String(model).endsWith(':free')) {
+    throw new Error(`OpenRouter model ${model} is not a free model. Set OPENROUTER_MODEL to a model id ending in :free.`);
+  }
+
   const body = {
     model,
     messages,
