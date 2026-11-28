@@ -83,7 +83,7 @@ Severity: critical, high, medium, low. Status is open unless noted.
 | ID | Location | Flaw | One line fix | Status |
 |---|---|---|---|---|
 | L2 | server/ai/providers/gemini.js:59 | API key sent in the URL query string, where proxies and error traces can log it. | Send it in the x-goog-api-key header. | open |
-| L3 | server/tools/websearch.js:20 | Tavily key sent in the JSON body. | Send it as Authorization Bearer. | open |
+| L3 | server/tools/websearch.js:20 | Tavily key sent in the JSON body. | Send it as Authorization Bearer. | fixed |
 | L4 | server/ai/providers/openrouter.js:31 | Non JSON error pages (502 HTML) throw an opaque parse error. | Read text first, then try JSON, report status plus first 200 chars. | open |
 | L5 | server/ai/providers/groq.js:113 | Streamed tool calls can end with an empty id, which breaks the next request. | Generate an id when none arrives. | open |
 | L6 | cli/agent.js:273 | Hitting MAX_STEPS throws and discards any partial reply. | Return the last reply with a "stopped after 8 steps" note. | open |
