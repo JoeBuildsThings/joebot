@@ -1,5 +1,6 @@
-import React, {useEffect, useState} from 'react';
+import React, {createContext, useContext, useEffect, useState} from 'react';
 import {Box, Text} from 'ink';
+import os from 'os';
 import {platformName} from '../../server/platform.js';
 import {g, ascii} from './glyphs.js';
 
@@ -7,30 +8,58 @@ export const ACCENT = '#4D9DFF';
 export const CYAN = '#2EE6E6';
 export const NAME = 'JOEBOT';
 const BAND = '#262626';
-const FRAMES = g.frames;
+const CODE_COLOR = '#E5C07B';
+const WARN = 'yellow';
 
-const LOGO = ascii ? ['J O E B O T'] : [
-  ' ━┓ ┏━┓ ┏━━ ┏┓  ┏━┓ ━┳━',
-  '  ┃ ┃ ┃ ┣━  ┣┻┓ ┃ ┃  ┃ ',
-  '┗━┛ ┗━┛ ┗━━ ┗━┛ ┗━┛  ┃ '
-];
+// Below this width the layout goes compact: no boxed header or prompt,
+// unboxed code blocks and a short footer. Phones in portrait sit at 40 to 60.
+export const COMPACT_BELOW = 60;
+
+export function layoutFor(columns, rows) {
+  const cols = Math.max(20, columns || 80);
+  // One spare column: filling the last column makes some terminals wrap early.
+  return {cols, rows: rows || 24, compact: cols < COMPACT_BELOW, width: cols - 1};
+}
+
+export const LayoutContext = createContext(layoutFor(process.stdout.columns, process.stdout.rows));
+
+export function useLayout() {
+  return useContext(LayoutContext);
+}
+
+const LOGO = ascii
+  ? ['J O E B O T']
+  : [' ━┓ ┏━┓ ┏━━ ┏┓  ┏━┓ ━┳━', '  ┃ ┃ ┃ ┣━  ┣┻┓ ┃ ┃  ┃ ', '┗━┛ ┗━┛ ┗━━ ┗━┛ ┗━┛  ┃ '];
 
 export const COMMANDS = [
-  ['/help', 'Show commands'],
-  ['/status', 'Agent, provider and model'],
+  ['/help', 'Commands and keys'],
   ['/model', 'Show or pick the model, like /model 2'],
+  ['/status', 'Agent, provider, model and context'],
+  ['/chats', 'Recent chats'],
+  ['/resume', 'Go back to a chat, like /resume 1'],
+  ['/new', 'Start a fresh chat'],
   ['/tools', 'Tools and approval rules'],
   ['/permissions', 'Approvals for this session'],
   ['/revoke', 'Clear session approvals'],
   ['/memory', 'Saved memories'],
   ['/skills', 'Saved skills'],
-  ['/chats', 'Recent chats'],
-  ['/resume', 'Go back to a chat, like /resume 1'],
-  ['/new', 'Start a fresh chat'],
   ['/compact', 'Context size'],
   ['/doctor', 'Diagnostics'],
   ['/clear', 'Clear the screen and chat'],
   ['/exit', 'Quit']
+];
+
+// Every key is on a normal keyboard and on the Termux extra keys row
+// (ESC, CTRL, TAB, arrows, HOME, END). Nothing needs a function key.
+export const KEYS = [
+  ['Enter', 'Send'],
+  ['Esc', 'Stop the reply, or clear the input'],
+  ['Ctrl+C', 'Cancel; press twice to quit'],
+  ['Up, Down', 'History, or move in the / menu'],
+  ['Tab', 'Complete a / command'],
+  ['Home, End', 'Start or end of the line (also Ctrl+A, Ctrl+E)'],
+  ['Ctrl+U', 'Clear the line'],
+  ['y a n d', 'On an approval card: once, session, no, show all']
 ];
 
 export const APPROVAL_LABELS = {
@@ -41,48 +70,73 @@ export const APPROVAL_LABELS = {
 
 const SHORT_LABELS = {once: 'once', session: 'session', deny: 'no'};
 
-function width() {
-  return process.stdout.columns || 40;
+export function clip(value, max) {
+  const text = String(value ?? '').replace(/\s+/g, ' ').trim();
+  return text.length > max ? text.slice(0, Math.max(1, max - g.ellipsis.length)) + g.ellipsis : text;
 }
 
-function clip(value, max) {
-  const text = String(value ?? '').replace(/\s+/g, ' ').trim();
-  return text.length > max ? text.slice(0, max) + g.ellipsis : text;
+export function shortPath(target) {
+  const home = os.homedir();
+  return target === home ? '~' : target.startsWith(home + '/') ? '~' + target.slice(home.length) : target;
+}
+
+export function formatTokens(count) {
+  return count >= 1000 ? `${(count / 1000).toFixed(1)}k` : String(count);
 }
 
 export function argsOf(request) {
   return request?.arguments || request?.args || request?.input || {};
 }
 
-export function toolLabel(tool, args) {
+export function toolLabel(tool, args, max = 50) {
   const a = args || {};
   switch (tool) {
     case 'read_file':
-      return `Read(${clip(a.path, 50)})`;
+      return `Read(${clip(a.path, max)})`;
     case 'list_files':
-      return `List(${clip(a.path || '.', 50)})`;
+      return `List(${clip(a.path || '.', max)})`;
     case 'search_code':
-      return `Search(${clip(a.query, 40)})`;
+      return `Search(${clip(a.query, max)})`;
     case 'web_search':
-      return `Web(${clip(a.query, 40)})`;
+      return `Web(${clip(a.query, max)})`;
     case 'write_file':
-      return `Write(${clip(a.path, 50)})`;
+      return `Write(${clip(a.path, max)})`;
     case 'run_command':
-      return `Run(${clip(a.command, 50)})`;
+      return `Run(${clip(a.command, max)})`;
     case 'use_skill':
-      return 'Skill(' + clip(a.name, 40) + ')';
+      return `Skill(${clip(a.name, max)})`;
     case 'save_skill':
-      return 'Save skill(' + clip(a.name, 40) + ')';
+      return `Save skill(${clip(a.name, max)})`;
+    case 'use_composio':
+      return `Composio(${clip(a.action || a.request, max)})`;
     case 'remember':
       return 'Remember';
     case 'forget':
       return 'Forget';
     default:
-      return clip(tool, 40);
+      return clip(tool, max);
   }
 }
 
 export function Welcome() {
+  const {compact, width} = useLayout();
+  const where = shortPath(process.cwd());
+
+  if (compact) {
+    return (
+      <Box flexDirection="column" marginBottom={1}>
+        <Text>
+          <Text color={CYAN} bold>
+            {NAME}
+          </Text>
+          <Text dimColor>{` ${g.sep} ${platformName}`}</Text>
+        </Text>
+        <Text dimColor>{clip(where, width)}</Text>
+        <Text dimColor>{clip(`/ commands ${g.sep} /help keys`, width)}</Text>
+      </Box>
+    );
+  }
+
   return (
     <Box flexDirection="column" marginBottom={1}>
       <Box
@@ -90,6 +144,7 @@ export function Welcome() {
         borderColor={ACCENT}
         paddingX={2}
         flexDirection="column"
+        width={Math.min(width, 60)}
       >
         {LOGO.map((line, i) => (
           <Text key={i} color={CYAN} bold>
@@ -97,20 +152,21 @@ export function Welcome() {
           </Text>
         ))}
         <Text> </Text>
-        <Text bold>Welcome to {NAME}</Text>
-        <Text dimColor>{'Your personal AI for ' + platformName}</Text>
-        <Text dimColor>{process.cwd()}</Text>
+        <Text>
+          <Text bold>Welcome to {NAME}</Text>
+          <Text dimColor>, at your service.</Text>
+        </Text>
+        <Text dimColor>{clip(`${platformName} ${g.sep} ${where}`, Math.min(width, 60) - 6)}</Text>
       </Box>
-      <Text dimColor>{`/ for commands ${g.sep} esc to stop ${g.sep} ctrl+c to quit`}</Text>
+      <Text dimColor>{`  / for commands ${g.sep} /help for keys ${g.sep} esc to stop`}</Text>
     </Box>
   );
 }
 
 export function Band({text}) {
-  const w = width();
-  const line = ` ${String(text).replace(/\s+/g, ' ')} `;
-  const cols = Math.max(10, w - 1);
-  const size = Math.ceil(line.length / cols) * cols;
+  const {width} = useLayout();
+  const line = ` ${g.prompt} ${String(text).replace(/\s+/g, ' ')} `;
+  const size = Math.ceil(line.length / width) * width;
   return <Text backgroundColor={BAND}>{line.padEnd(size)}</Text>;
 }
 
@@ -185,10 +241,7 @@ export function detailOfEvent(event) {
     return event.detail;
   }
   const result = event.result;
-  const errorText =
-    result && typeof result === 'object' && result.error
-      ? String(result.error)
-      : '';
+  const errorText = result && typeof result === 'object' && result.error ? String(result.error) : '';
   if (event.phase === 'denied') {
     return 'Denied';
   }
@@ -202,49 +255,59 @@ export function detailOfEvent(event) {
 }
 
 function ToolLine({event}) {
+  const {width} = useLayout();
   if (event.phase === 'note') {
     return (
       <Box>
         <Text color={ACCENT}>{g.dot} </Text>
-        <Text>{event.text}</Text>
+        <Box width={width - 2}>
+          <Inline text={event.text} />
+        </Box>
       </Box>
     );
   }
-  const label = toolLabel(event.tool, event.arguments);
   const detail = detailOfEvent(event);
   const failed = detail === 'Denied' || detail.startsWith('Error');
   return (
     <Box flexDirection="column">
       <Text>
         <Text color={failed ? 'red' : ACCENT}>{g.dot} </Text>
-        <Text bold>{label}</Text>
+        <Text bold>{toolLabel(event.tool, event.arguments, Math.max(10, width - 12))}</Text>
       </Text>
-      <Text dimColor>{`  ${g.elbow}  ` + clip(detail, width() - 8)}</Text>
+      <Text dimColor>{`  ${g.elbow}  ${clip(detail, Math.max(10, width - 6))}`}</Text>
     </Box>
   );
 }
 
-const FENCE = '\x60\x60\x60';
-const CODE_COLOR = '#E5C07B';
-
+// Inline markdown: `code` and **bold**. Everything else is plain text.
 function Inline({text}) {
-  const parts = String(text).split('\x60');
+  const parts = String(text).split(/(`[^`]+`|\*\*[^*]+\*\*)/);
   return (
     <Text>
-      {parts.map((part, i) =>
-        i % 2 === 1 ? (
-          <Text key={i} color={CYAN}>
-            {part}
-          </Text>
-        ) : (
-          part
-        )
-      )}
+      {parts.map((part, i) => {
+        if (part.startsWith('`') && part.endsWith('`') && part.length > 1) {
+          return (
+            <Text key={i} color={CYAN}>
+              {part.slice(1, -1)}
+            </Text>
+          );
+        }
+        if (part.startsWith('**') && part.endsWith('**') && part.length > 3) {
+          return (
+            <Text key={i} bold>
+              {part.slice(2, -2)}
+            </Text>
+          );
+        }
+        return part;
+      })}
     </Text>
   );
 }
 
-function Reply({text}) {
+const FENCE = '\x60\x60\x60';
+
+function parseBlocks(text) {
   const blocks = [];
   let code = null;
   for (const line of String(text || '').split('\n')) {
@@ -263,32 +326,82 @@ function Reply({text}) {
   if (code) {
     blocks.push(code);
   }
-  return (
-    <Box flexDirection="column" flexGrow={1}>
-      {blocks.map((block, i) =>
-        block.rows ? (
-          <Box
-            key={i}
-            flexDirection="column"
-            borderStyle={g.border}
-            borderColor="gray"
-            paddingX={1}
-          >
-            <Text dimColor>{block.lang || 'code'}</Text>
-            {block.rows.map((row, j) => (
-              <Text key={j} color={CODE_COLOR}>
-                {row || ' '}
-              </Text>
-            ))}
-          </Box>
-        ) : block.line.startsWith('#') ? (
-          <Text key={i} bold>
-            {block.line.replace(/^#+\s*/, '')}
+  return blocks;
+}
+
+// Code is wrapped here rather than by Ink so wrapped parts keep the gutter
+// and are indented, which tells them apart from real new lines.
+function codeRows(rows, avail) {
+  const out = [];
+  for (const row of rows) {
+    const parts = wrapRows(row, avail);
+    parts.forEach((part, index) => out.push(index === 0 ? part : `  ${part}`));
+  }
+  return out;
+}
+
+function CodeBlock({block}) {
+  const {compact, width} = useLayout();
+  const label = block.lang || 'code';
+  const inner = width - 2;
+  if (compact) {
+    return (
+      <Box flexDirection="column">
+        <Text dimColor>{`${g.bar} ${label}`}</Text>
+        {codeRows(block.rows, Math.max(8, inner - 4)).map((row, j) => (
+          <Text key={j}>
+            <Text dimColor>{`${g.bar} `}</Text>
+            <Text color={CODE_COLOR}>{row || ' '}</Text>
           </Text>
-        ) : (
-          <Inline key={i} text={block.line || ' '} />
-        )
-      )}
+        ))}
+      </Box>
+    );
+  }
+  return (
+    <Box flexDirection="column" borderStyle={g.border} borderColor="gray" paddingX={1} width={inner}>
+      <Text dimColor>{label}</Text>
+      {codeRows(block.rows, Math.max(8, inner - 6)).map((row, j) => (
+        <Text key={j} color={CODE_COLOR}>
+          {row || ' '}
+        </Text>
+      ))}
+    </Box>
+  );
+}
+
+// Explicit widths everywhere: Ink wraps text in a flexGrow box at the wrong
+// width, which left single words stranded on narrow screens.
+function Reply({text}) {
+  const {width} = useLayout();
+  const inner = width - 2;
+  return (
+    <Box flexDirection="column" width={inner}>
+      {parseBlocks(text).map((block, i) => {
+        if (block.rows) {
+          return <CodeBlock key={i} block={block} />;
+        }
+        const line = block.line;
+        if (/^#{1,6}\s/.test(line)) {
+          return (
+            <Text key={i} bold color={CYAN}>
+              {line.replace(/^#+\s*/, '')}
+            </Text>
+          );
+        }
+        const bullet = line.match(/^(\s*)[-*+]\s+(.*)$/);
+        if (bullet) {
+          const lead = `${bullet[1]}${g.bullet} `;
+          return (
+            <Box key={i}>
+              <Text>{lead}</Text>
+              <Box width={Math.max(8, inner - lead.length)}>
+                <Inline text={bullet[2]} />
+              </Box>
+            </Box>
+          );
+        }
+        return <Inline key={i} text={line || ' '} />;
+      })}
     </Box>
   );
 }
@@ -311,6 +424,7 @@ export function Message({item}) {
 }
 
 function Working({label}) {
+  const {compact} = useLayout();
   const [tick, setTick] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => setTick(t => t + 1), 150);
@@ -319,10 +433,9 @@ function Working({label}) {
   const seconds = Math.floor((tick * 150) / 1000);
   return (
     <Text>
-      <Text color={CYAN}>{FRAMES[tick % FRAMES.length]} </Text>
-      <Text dimColor>
-        {label} {seconds}s
-      </Text>
+      <Text color={CYAN}>{g.frames[tick % g.frames.length]} </Text>
+      <Text color={ACCENT}>{label}</Text>
+      <Text dimColor>{compact ? ` ${seconds}s` : ` (${seconds}s ${g.sep} esc to stop)`}</Text>
     </Text>
   );
 }
@@ -349,13 +462,12 @@ function wrapRows(text, width) {
 }
 
 export function Live({item, paused, text}) {
-  const screen = process.stdout.rows || 24;
-  const avail = Math.max(4, screen - 8);
+  const {width, rows: screen} = useLayout();
+  const avail = Math.max(4, screen - 9);
   const events = item.events || [];
-  const showTools =
-    paused || avail < 9 ? 0 : Math.min(events.length, avail >= 20 ? 2 : 1);
+  const showTools = paused || avail < 9 ? 0 : Math.min(events.length, avail >= 20 ? 2 : 1);
   const budget = paused ? 0 : Math.max(0, Math.min(14, avail - 2 - showTools * 3));
-  const w = Math.max(10, width() - 4);
+  const w = Math.max(10, width - 3);
   let inFence = false;
   const rows = [];
   if (text) {
@@ -371,7 +483,7 @@ export function Live({item, paused, text}) {
   const shown = events.slice(Math.max(0, events.length - showTools));
   return (
     <Box flexDirection="column" marginBottom={1}>
-      <Text dimColor>{`${g.prompt} ` + clip(item.input, w)}</Text>
+      <Band text={item.input} />
       {shown.map((event, i) => (
         <ToolLine key={i} event={event} />
       ))}
@@ -380,7 +492,7 @@ export function Live({item, paused, text}) {
           {'  ' + r.row}
         </Text>
       ))}
-      {paused ? null : <Working label="Working" />}
+      {paused ? null : <Working label={events.length ? 'Working' : 'Thinking'} />}
     </Box>
   );
 }
@@ -419,47 +531,23 @@ function ApprovalBody({approval, showDetail}) {
 }
 
 export function ApprovalCard({approval, decisions, choice, showDetail}) {
+  const {compact, rows, width} = useLayout();
   const args = argsOf(approval);
   const risky = approval.tool === 'run_command';
-  const screen = process.stdout.rows || 24;
-  if (screen < 22) {
-    const labels = decisions.map((decision, i) => `${i + 1} ${SHORT_LABELS[decision]}`);
-    return (
-      <Box
-        flexDirection="column"
-        borderStyle={g.border}
-        borderColor="yellow"
-        paddingX={1}
-        marginBottom={1}
-      >
-        <Text bold color="yellow">
-          {risky ? 'Run this command?' : `Allow ${toolLabel(approval.tool, args)}?`}
+  const title = risky ? 'Run this command?' : `Allow ${toolLabel(approval.tool, args, Math.max(10, width - 20))}?`;
+  const short = compact || rows < 22;
+
+  const options = short ? (
+    <Text>
+      {decisions.map((decision, i) => (
+        <Text key={decision} color={i === choice ? ACCENT : undefined} bold={i === choice}>
+          {`${i + 1} ${SHORT_LABELS[decision]}`}
+          {i < decisions.length - 1 ? '   ' : ''}
         </Text>
-        <ApprovalBody approval={approval} showDetail={showDetail} />
-        <Text>
-          {labels.map((label, i) => (
-            <Text key={i} color={i === choice ? ACCENT : undefined} bold={i === choice}>
-              {label}
-              {i < labels.length - 1 ? '   ' : ''}
-            </Text>
-          ))}
-        </Text>
-      </Box>
-    );
-  }
-  return (
-    <Box
-      flexDirection="column"
-      borderStyle={g.border}
-      borderColor="yellow"
-      paddingX={1}
-      marginBottom={1}
-    >
-      <Text bold color="yellow">
-        {risky ? 'Run this command?' : 'Allow this action?'}
-      </Text>
-      {risky ? null : <Text>{toolLabel(approval.tool, args)}</Text>}
-      <ApprovalBody approval={approval} showDetail={showDetail} />
+      ))}
+    </Text>
+  ) : (
+    <Box flexDirection="column">
       {decisions.map((decision, i) => (
         <Text key={decision} color={i === choice ? ACCENT : undefined}>
           {i === choice ? `${g.prompt} ` : '  '}
@@ -471,21 +559,49 @@ export function ApprovalCard({approval, decisions, choice, showDetail}) {
       </Text>
     </Box>
   );
+
+  const body = (
+    <>
+      <Text bold color={WARN}>
+        {title}
+      </Text>
+      <ApprovalBody approval={approval} showDetail={showDetail} />
+      {options}
+    </>
+  );
+
+  if (compact) {
+    return (
+      <Box flexDirection="column" marginBottom={1}>
+        <Text color={WARN}>{g.rule.repeat(width)}</Text>
+        {body}
+      </Box>
+    );
+  }
+
+  return (
+    <Box flexDirection="column" borderStyle={g.border} borderColor={WARN} paddingX={1} marginBottom={1} width={width}>
+      {body}
+    </Box>
+  );
 }
 
 export function CommandMenu({matches, selected}) {
+  const {compact, width} = useLayout();
   if (!matches.length) {
     return null;
   }
+  const pad = compact ? 12 : 14;
   const start = Math.max(0, Math.min(selected - 2, matches.length - 6));
   const view = matches.slice(start, start + 6);
   return (
-    <Box flexDirection="column">
+    <Box flexDirection="column" paddingLeft={compact ? 0 : 2}>
       {view.map(([name, description], i) => {
         const active = start + i === selected;
         return (
           <Text key={name} color={active ? ACCENT : undefined} dimColor={!active}>
-            {name.padEnd(14)} {description}
+            {name.padEnd(pad)}
+            {clip(description, Math.max(8, width - pad - 3))}
           </Text>
         );
       })}
@@ -493,13 +609,13 @@ export function CommandMenu({matches, selected}) {
   );
 }
 
-export function Prompt({text, cursor, active, placeholder}) {
+function PromptLine({text, cursor, active, placeholder}) {
   const before = text.slice(0, cursor);
   const at = text.slice(cursor, cursor + 1);
   const after = text.slice(cursor + 1);
   return (
     <Box>
-      <Text color={ACCENT} bold>{g.prompt} </Text>
+      <Text color={active ? ACCENT : 'gray'} bold>{`${g.prompt} `}</Text>
       {text.length === 0 ? (
         <Text>
           <Text inverse={active}> </Text>
@@ -516,24 +632,55 @@ export function Prompt({text, cursor, active, placeholder}) {
   );
 }
 
-export function Rule() {
-  return <Text dimColor>{g.rule.repeat(Math.max(10, width() - 1))}</Text>;
+export function PromptBox(props) {
+  const {compact, width} = useLayout();
+  if (compact) {
+    return (
+      <Box flexDirection="column">
+        <Rule />
+        <PromptLine {...props} />
+        <Rule />
+      </Box>
+    );
+  }
+  return (
+    <Box borderStyle={g.border} borderColor={props.active ? ACCENT : 'gray'} paddingX={1} width={width}>
+      <PromptLine {...props} />
+    </Box>
+  );
 }
 
-export function Footer({provider, model, context, approval, notice}) {
-  const status = [provider, model, context ? `${context} msgs` : null]
-    .filter(Boolean)
-    .join(` ${g.sep} `);
+export function Rule() {
+  const {width} = useLayout();
+  return <Text dimColor>{g.rule.repeat(width)}</Text>;
+}
+
+export function Footer({status, approval, notice}) {
+  const {compact, width} = useLayout();
+  const hint = approval
+    ? `enter select ${g.sep} esc deny`
+    : compact
+      ? `/ cmds ${g.sep} esc stop ${g.sep} ^C twice quits`
+      : `/ for commands ${g.sep} esc to stop ${g.sep} ctrl+c twice to quit`;
+  const left = (
+    <Text color={notice ? WARN : undefined} dimColor={!notice}>
+      {clip(notice || hint, compact ? width : Math.max(10, width - status.length - 4))}
+    </Text>
+  );
+
+  if (compact) {
+    return (
+      <Box flexDirection="column">
+        {left}
+        {status ? <Text dimColor>{clip(status, width)}</Text> : null}
+      </Box>
+    );
+  }
+
   return (
-    <Box flexDirection="column">
-      <Text dimColor>
-        {notice
-          ? notice
-          : approval
-          ? `enter to select ${g.sep} esc to deny`
-          : `/ commands ${g.sep} esc stop ${g.sep} ctrl+c quit`}
-      </Text>
-      {status ? <Text dimColor>{status}</Text> : null}
+    <Box width={width} justifyContent="space-between" paddingX={1}>
+      {left}
+      <Text dimColor>{status}</Text>
     </Box>
   );
 }
