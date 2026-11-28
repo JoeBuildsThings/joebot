@@ -1,0 +1,36 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {readFile, writeFile} from '../server/tools/filesystem.js';
+
+const here = path.join(process.cwd(), 'test', 'tmp_fs');
+const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'joebot_outside_'));
+
+test.before(() => {
+  fs.rmSync(here, {recursive: true, force: true});
+  fs.mkdirSync(here, {recursive: true});
+  fs.symlinkSync(path.join(outside, 'planted.txt'), path.join(here, 'dangling'));
+  fs.symlinkSync(path.join(outside, 'missing_dir'), path.join(here, 'dangling_dir'));
+  fs.writeFileSync(path.join(here, '.env.local'), 'X=1\n');
+  fs.writeFileSync(path.join(here, '.env.production'), 'X=1\n');
+  fs.writeFileSync(path.join(here, 'notes.env.md'), 'fine\n');
+});
+
+test.after(() => {
+  fs.rmSync(here, {recursive: true, force: true});
+  fs.rmSync(outside, {recursive: true, force: true});
+});
+
+test('writing through a dangling symlink is refused and creates nothing outside', async () => {
+  await assert.rejects(writeFile('test/tmp_fs/dangling', 'x'), /symlink/);
+  await assert.rejects(writeFile('test/tmp_fs/dangling_dir/new.txt', 'x'), /symlink/);
+  assert.equal(fs.existsSync(path.join(outside, 'planted.txt')), false);
+  assert.equal(fs.existsSync(path.join(outside, 'missing_dir')), false);
+});
+
+test('normal writes inside the project still work', async () => {
+  const result = await writeFile('test/tmp_fs/sub/ok.txt', 'hello');
+  assert.equal(result.bytesWritten, 5);
+});
