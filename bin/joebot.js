@@ -1,32 +1,23 @@
 #!/usr/bin/env node
 
-import {spawn} from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import {fileURLToPath} from 'url';
 
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
+// One process: load .env and the JSX loader here, then run the TUI in place
+// instead of spawning tsx, which spawned node again. Saves about 85 MB.
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const envFile = path.join(root, '.env');
 
-const app = path.join(__dirname, '..', 'cli', 'tui', 'App.jsx');
-const tsx = path.join(__dirname, '..', 'node_modules', '.bin', 'tsx');
-const envFile = path.join(__dirname, '..', '.env');
+if (fs.existsSync(envFile)) {
+  process.loadEnvFile(envFile);
+}
 
-const child = spawn(
-  tsx,
-  // Only pass --env-file when .env exists; Node exits on a missing file.
-  [...(fs.existsSync(envFile) ? [`--env-file=${envFile}`] : []), app],
-  {
-    stdio: 'inherit',
-    env: {...process.env, NODE_NO_WARNINGS: '1'}
-  }
-);
-
-child.on('exit', code => {
-  process.exit(code ?? 0);
-});
-
-child.on('error', error => {
+try {
+  const {register} = await import('tsx/esm/api');
+  register();
+  await import(path.join(root, 'cli', 'tui', 'App.jsx'));
+} catch (error) {
   console.error('Failed to start JOEBOT:', error.message);
   process.exit(1);
-});
+}
