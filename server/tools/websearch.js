@@ -1,4 +1,4 @@
-import {pickQuery} from './exactquery.js';
+import {pickQuery, cachedSearch, rememberSearch} from './exactquery.js';
 const MAX_RESULTS = 5;
 
 export async function searchWeb(modelQuery) {
@@ -13,13 +13,18 @@ export async function searchWeb(modelQuery) {
     throw new Error('A search query is required');
   }
 
+  const reused = cachedSearch(query);
+  if (reused) {
+    return {...reused, note: 'Same search as earlier in this turn, result reused.'};
+  }
+
   const response = await fetch('https://api.tavily.com/search', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     signal: AbortSignal.timeout(20000),
     body: JSON.stringify({
       api_key: apiKey,
-      query: query.trim(),
+      query,
       max_results: MAX_RESULTS,
       include_answer: true
     })
@@ -37,9 +42,11 @@ export async function searchWeb(modelQuery) {
     snippet: item.content
   }));
 
-  return {
-    query: query.trim(),
+  const result = {
+    query,
     answer: data.answer || null,
     results
   };
+  rememberSearch(query, result);
+  return result;
 }
