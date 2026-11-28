@@ -31,6 +31,8 @@ function App() {
   const [live, setLive] = useState(null);
   const [agent, setAgent] = useState(null);
   const [meta, setMeta] = useState({provider: null, model: null});
+  const metaRef = useRef(meta);
+  metaRef.current = meta;
   const [editor, setEditor] = useState({text: '', cursor: 0});
   const [selected, setSelected] = useState(0);
   const [busy, setBusy] = useState(false);
@@ -199,6 +201,7 @@ function App() {
       id: sessionRef.current.id,
       created: sessionRef.current.created,
       title: String(real[0].input).replace(/\s+/g, ' ').slice(0, 48),
+      meta: metaRef.current,
       messages: target.messages,
       items: real.map(compactItem)
     });
@@ -393,7 +396,7 @@ function App() {
             ? list
                 .map(
                   (s, i) =>
-                    `${String(i + 1).padStart(2)}. ${s.title} (${ago(s.updated)}, ${s.count} turns)`
+                    `${String(i + 1).padStart(2)}. ${s.title} (${ago(s.updated)}, ${s.count} turns${s.source === 'web' ? ', web' : ''})`
                 )
                 .join('\n') + '\n\nGo back to one with /resume 1'
             : 'No saved chats yet. They save automatically after each reply.'
@@ -423,6 +426,7 @@ function App() {
         process.stdout.write('\x1b[2J\x1b[3J\x1b[H');
         target.messages = Array.isArray(data.messages) ? data.messages : [];
         sessionRef.current = {id: data.id, created: data.created || Date.now()};
+        setMeta(data.meta || {provider: null, model: null});
         setItems([WELCOME, ...(data.items || [])]);
         setEpoch(value => value + 1);
         return;
