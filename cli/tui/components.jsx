@@ -384,6 +384,10 @@ function Reply({text}) {
           return <CodeBlock key={i} block={block} />;
         }
         const line = block.line;
+        // Table separator rows are only dashes and pipes; the rows read fine without them.
+        if (/^\s*\|?(\s*:?-{3,}:?\s*\|)+\s*(:?-{3,}:?)?\s*$/.test(line)) {
+          return null;
+        }
         if (/^#{1,6}\s/.test(line)) {
           return (
             <Text key={i} bold color={CYAN}>
