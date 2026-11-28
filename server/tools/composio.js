@@ -6,81 +6,85 @@ const userId = process.env.COMPOSIO_USER_ID || 'default';
 let client = null;
 
 async function getClient() {
+  if (client) {
+    return client;
+  }
+
   if (!apiKey) {
     return null;
   }
 
-  if (!client) {
-    const {Composio} = await import('@composio/core');
-    client = new Composio({apiKey});
-  }
-
+  const {Composio} = await import('@composio/core');
+  client = new Composio({apiKey});
   return client;
 }
 
+export function setClientForTests(fake) {
+  client = fake;
+}
+
+const NOT_CONFIGURED = {status: 'error', message: 'Composio is not configured yet. Add COMPOSIO_API_KEY to .env first.'};
+
+// Step one: find candidate actions and show their parameters. Read only.
 export async function searchComposioAction(request, app) {
   const composio = await getClient();
 
   if (!composio) {
-    return {
-      action: null,
-      needsConnection: false,
-      app: app || 'unknown',
-      message: 'Composio is not configured yet. Add COMPOSIO_API_KEY to .env first.'
-    };
+    return NOT_CONFIGURED;
   }
 
   if (app) {
-    const connection = await composio.connectedAccounts.list({userId, toolkit: app});
+    const connection = await composio.connectedAccounts.list({userIds: [userId], toolkitSlugs: [app]});
 
-    if (!connection || connection.items.length === 0) {
+    if (!connection?.items?.length) {
       const link = await composio.toolkits.authorize(userId, app);
-
       return {
-        action: null,
-        needsConnection: true,
+        status: 'needs_connection',
         app,
-        connectUrl: link.redirectUrl
+        connectUrl: link.redirectUrl,
+        message: `${app} is not connected yet. Open this link to connect it, then try again: ${link.redirectUrl}`
       };
     }
   }
 
-  const results = await composio.tools.get(userId, {
+  const found = await composio.tools.getRawComposioTools({
     search: request,
-    toolkits: app ? [app] : undefined,
-    limit: 1
+    ...(app ? {toolkits: [app]} : {}),
+    limit: 3
   });
 
-  if (!results || results.length === 0) {
-    return {
-      action: null,
-      needsConnection: false,
-      app: app || 'unknown'
-    };
+  if (!found?.length) {
+    return {status: 'not_found', message: `No matching Composio action found for: ${request}`};
   }
 
   return {
-    action: results[0],
-    needsConnection: false,
-    app: app || 'unknown',
-    args: {}
+    status: 'choose',
+    message: 'Pick the best action, then call use_composio again with action set to its slug and arguments_json holding its arguments.',
+    actions: found.map(tool => ({
+      slug: tool.slug,
+      description: String(tool.description || '').slice(0, 300),
+      parameters: tool.inputParameters || {}
+    }))
   };
 }
 
-export async function executeComposioAction(action, args = {}) {
+// Step two: run the chosen action with the model's arguments. Approved first.
+export async function executeComposioAction(slug, argumentsJson = '{}') {
   const composio = await getClient();
 
   if (!composio) {
-    return {
-      status: 'error',
-      message: 'Composio is not configured yet.'
-    };
+    return NOT_CONFIGURED;
   }
 
-  const result = await composio.tools.execute(action.slug, {
-    userId,
-    arguments: args
-  });
+  let args;
+  try {
+    args = JSON.parse(argumentsJson || '{}');
+  } catch (error) {
+    return {status: 'error', message: `arguments_json is not valid JSON: ${error.message}`};
+  }
+
+  const {version} = await composio.tools.getRawComposioToolBySlug(slug);
+  const result = await composio.tools.execute(slug, {userId, version, arguments: args});
 
   return {
     status: result.successful ? 'ok' : 'error',
