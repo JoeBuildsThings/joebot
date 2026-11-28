@@ -86,7 +86,7 @@ export const tools = {
     parameters: {
       type: 'object',
       properties: {
-        query: {type: 'string', description: 'The search query.'}
+        query: {type: 'string', description: "Fallback only. JOEBOT searches Joe's exact typed message unchanged."}
       },
       required: ['query'],
       additionalProperties: false

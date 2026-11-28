@@ -1,15 +1,23 @@
+// web_search sends Joe's exact typed message, not the model's rewrite.
 let lastUserText = '';
+let cached = null;
 
 export function setLastUserText(text) {
   lastUserText = String(text || '');
+  cached = null;
 }
 
 export function pickQuery(modelQuery) {
   const raw = lastUserText.trim();
-  if (!raw || /^smart:/i.test(raw)) return modelQuery;
-  const typed = raw
-    .replace(/^(please\s+)?(can you\s+)?(search|google|look up|find)(\s+for|\s+up)?\s+/i, '')
-    .trim();
-  if (!typed || typed.length > 200) return modelQuery;
-  return typed;
+  return raw || modelQuery;
+}
+
+// One search per typed message: a repeat call in the same turn would send
+// the same words again, so it reuses the first result.
+export function cachedSearch(query) {
+  return cached && cached.query === query ? cached.result : null;
+}
+
+export function rememberSearch(query, result) {
+  cached = {query, result};
 }
