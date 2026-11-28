@@ -91,8 +91,8 @@ Severity: critical, high, medium, low. Status is open unless noted.
 | L8 | server/ai/router.js:78, server/ai/profileMemory.js:36 | console output inside the Ink TUI can corrupt the frame. | Route through a logger that is silent in TUI mode. | no change needed: Ink patches console by default |
 | L9 | cli/tui/App.jsx:557 | persist runs inside a state updater, a side effect React may repeat. | Persist in an effect after items change. | open |
 | L10 | cli/tui/components.jsx:100 | Welcome hint wraps at 40 columns. | Short hint under 60 columns (part of Phase 3). | open |
-| L11 | cli/index.js, cli/repl.js, cli/renderer.js, cli/tui/markdown.js | Dead code: CommonJS in an ESM package requiring a missing ./input; markdown.js is imported nowhere, so marked and marked-terminal are unused. | Delete with your approval. | open, needs approval |
-| L12 | cli/sessions.js:18 | Saved sessions hold raw tool output, so anything read (including S1 leaks) sits on disk in plain text. | Fixed by S1 and S6; optionally redact key shaped strings before save. | open |
+| L11 | cli/index.js, cli/repl.js, cli/renderer.js, cli/tui/markdown.js | Dead code: CommonJS in an ESM package requiring a missing ./input; markdown.js is imported nowhere, so marked and marked-terminal are unused. | Delete with your approval. | fixed |
+| L12 | cli/sessions.js:18 | Saved sessions hold raw tool output, so anything read (including S1 leaks) sits on disk in plain text. | Fixed by S1 and S6; optionally redact key shaped strings before save. | fixed at the source by S1 and S6 |
 
 ## Answers to the requested checks
 
