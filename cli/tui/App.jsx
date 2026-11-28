@@ -44,6 +44,10 @@ function App() {
   const [showDetail, setShowDetail] = useState(false);
 
   const resolver = useRef(null);
+  // The open approval, set synchronously so keypresses route correctly even
+  // before React re-renders. choiceRef mirrors choice for the same reason.
+  const approvalRef = useRef(null);
+  const choiceRef = useRef(0);
   const bufRef = useRef('');
   const events = useRef([]);
   const session = useRef(new Set());
@@ -132,6 +136,8 @@ function App() {
             }
             return new Promise(resolve => {
               resolver.current = {resolve, key};
+              approvalRef.current = {...request, key};
+              choiceRef.current = 0;
               setChoice(0);
               setShowDetail(false);
               setApproval({...request, key});
@@ -213,6 +219,7 @@ function App() {
   function answer(decision) {
     const pending = resolver.current;
     resolver.current = null;
+    approvalRef.current = null;
     setApproval(null);
     setShowDetail(false);
     if (!pending) {
@@ -226,31 +233,36 @@ function App() {
 
   const decisions = decisionsFor(approval?.key);
 
-  useInput(
-    (ch, key) => {
-      const c = ch.toLowerCase();
-      const count = decisions.length;
-      if (key.upArrow) {
-        setChoice(value => (value + count - 1) % count);
-      } else if (key.downArrow || key.tab) {
-        setChoice(value => (value + 1) % count);
-      } else if (key.return) {
-        answer(decisions[choice]);
-      } else if (c === 'y' || c === '1') {
-        answer('once');
-      } else if ((c === 'a' || c === '2') && decisions.includes('session')) {
-        answer('session');
-      } else if (key.ctrl && c === 'c') {
-        answer('deny');
-        interrupt();
-      } else if (c === 'n' || c === String(count) || key.escape) {
-        answer('deny');
-      } else if (c === 'd') {
-        setShowDetail(value => !value);
-      }
-    },
-    {isActive: Boolean(approval)}
-  );
+  function moveChoice(step) {
+    const count = decisionsFor(approvalRef.current?.key).length;
+    choiceRef.current = (choiceRef.current + step + count) % count;
+    setChoice(choiceRef.current);
+  }
+
+  // Approval card keys. Returns after consuming the key, so nothing typed
+  // while the card is open can reach the chat input.
+  function handleApprovalKey(ch, key) {
+    const options = decisionsFor(approvalRef.current?.key);
+    const c = ch.toLowerCase();
+    if (key.upArrow) {
+      moveChoice(-1);
+    } else if (key.downArrow || key.tab) {
+      moveChoice(1);
+    } else if (key.return) {
+      answer(options[choiceRef.current]);
+    } else if (key.ctrl && c === 'c') {
+      answer('deny');
+      interrupt();
+    } else if (c === 'y' || c === '1') {
+      answer('once');
+    } else if ((c === 'a' || c === '2') && options.includes('session')) {
+      answer('session');
+    } else if (c === 'n' || c === String(options.length) || key.escape) {
+      answer('deny');
+    } else if (c === 'd') {
+      setShowDetail(value => !value);
+    }
+  }
 
   // Ctrl+C cancels a running request first. When idle, the first press
   // clears the input or arms quit, and a second press within 2s exits.
@@ -284,8 +296,12 @@ function App() {
     }
   }
 
-  useInput(
-    (ch, key) => {
+  useInput((ch, key) => {
+      if (approvalRef.current) {
+        handleApprovalKey(ch, key);
+        return;
+      }
+
       if (key.ctrl) {
         if (ch === 'c') {
           handleCtrlC();
@@ -372,9 +388,7 @@ function App() {
         cursor: e.cursor + clean.length
       }));
       setSelected(0);
-    },
-    {isActive: !approval}
-  );
+    });
 
   async function runCommand(command, arg = '') {
     switch (command) {
