@@ -33,19 +33,19 @@ const LOGO = ascii
 
 export const COMMANDS = [
   ['/help', 'Commands and keys'],
-  ['/model', 'Show or pick the model, like /model 2'],
-  ['/status', 'Agent, provider, model and context'],
+  ['/model', 'Pick a model: /model 2'],
+  ['/status', 'Model and context'],
   ['/chats', 'Recent chats'],
-  ['/resume', 'Go back to a chat, like /resume 1'],
+  ['/resume', 'Reopen: /resume 1'],
   ['/new', 'Start a fresh chat'],
-  ['/tools', 'Tools and approval rules'],
-  ['/permissions', 'Approvals for this session'],
+  ['/tools', 'Tools and approvals'],
+  ['/permissions', 'Session approvals'],
   ['/revoke', 'Clear session approvals'],
   ['/memory', 'Saved memories'],
   ['/skills', 'Saved skills'],
   ['/compact', 'Context size'],
   ['/doctor', 'Diagnostics'],
-  ['/clear', 'Clear the screen and chat'],
+  ['/clear', 'Clear screen and chat'],
   ['/exit', 'Quit']
 ];
 
@@ -53,13 +53,14 @@ export const COMMANDS = [
 // (ESC, CTRL, TAB, arrows, HOME, END). Nothing needs a function key.
 export const KEYS = [
   ['Enter', 'Send'],
-  ['Esc', 'Stop the reply, or clear the input'],
-  ['Ctrl+C', 'Cancel; press twice to quit'],
-  ['Up, Down', 'History, or move in the / menu'],
+  ['Esc', 'Stop or clear input'],
+  ['Ctrl+C', 'Cancel, twice to quit'],
+  ['Up, Down', 'History or / menu'],
   ['Tab', 'Complete a / command'],
-  ['Home, End', 'Start or end of the line (also Ctrl+A, Ctrl+E)'],
+  ['Home, End', 'Line start or end'],
+  ['Ctrl+A, E', 'Line start or end'],
   ['Ctrl+U', 'Clear the line'],
-  ['y a n d', 'On an approval card: once, session, no, show all']
+  ['y a n d', 'once, session, no, all']
 ];
 
 export const APPROVAL_LABELS = {
