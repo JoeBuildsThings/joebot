@@ -17,6 +17,7 @@ const LOGO = [
 export const COMMANDS = [
   ['/help', 'Show commands'],
   ['/status', 'Agent, provider and model'],
+  ['/model', 'Show or pick the model, like /model 2'],
   ['/tools', 'Tools and approval rules'],
   ['/permissions', 'Approvals for this session'],
   ['/revoke', 'Clear session approvals'],

@@ -49,6 +49,7 @@ class Agent {
     this.onText = options.onText || null;
     this.onReset = options.onReset || null;
     this.aborted = false;
+    this.preferred = null;
     this.toolDefinitions = getToolDefinitions();
   }
 
@@ -104,7 +105,8 @@ class Agent {
         tools: this.toolDefinitions,
         toolChoice: 'auto',
         onText: this.onText,
-        onReset: this.onReset
+        onReset: this.onReset,
+        prefer: this.preferred
       });
       logTiming(`step ${step} model ${Date.now() - stepStart}ms provider ${result.provider} model ${result.model} promptChars ${JSON.stringify(this.messages).length + AGENT_INSTRUCTIONS.length + JSON.stringify(this.toolDefinitions).length} toolCalls ${(result.toolCalls || []).length}`);
 

@@ -53,3 +53,29 @@ test('OpenRouter refuses paid model ids', async () => {
   globalThis.fetch = () => assert.fail('must not call the network');
   await assert.rejects(openrouter.generate({model: 'openai/gpt-oss-120b', messages: []}), /not a free model/);
 });
+
+function okFetch(calls) {
+  return async (url, options) => {
+    calls.push({url: String(url), body: JSON.parse(options.body)});
+    return {ok: true, status: 200, json: async () => ({choices: [{message: {content: 'hi'}}]})};
+  };
+}
+
+test('the system prompt names the provider and model actually answering', async () => {
+  const calls = [];
+  globalThis.fetch = okFetch(calls);
+  const result = await generate({messages: [{role: 'user', content: 'which model are you'}]});
+  const system = calls[0].body.messages[0].content;
+  assert.equal(result.provider, 'groq');
+  assert.match(system, /provider groq, model openai\/gpt-oss-120b/);
+});
+
+test('a preferred model is tried first', async () => {
+  const {listModels} = await import('../server/ai/router.js');
+  const calls = [];
+  globalThis.fetch = okFetch(calls);
+  const openrouter = listModels().find(item => item.provider === 'openrouter');
+  const result = await generate({messages: [{role: 'user', content: 'hi'}], prefer: openrouter});
+  assert.equal(result.provider, 'openrouter');
+  assert.match(calls[0].body.messages[0].content, /provider openrouter/);
+});
