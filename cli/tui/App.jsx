@@ -578,9 +578,9 @@ function App() {
         say(
           command,
           'Commands\n' +
-            COMMANDS.map(([name, text]) => `  ${name.padEnd(13)} ${text}`).join('\n') +
+            COMMANDS.map(([name, text]) => `${name.padEnd(13)} ${text}`).join('\n') +
             '\n\nKeys\n' +
-            KEYS.map(([name, text]) => `  ${name.padEnd(13)} ${text}`).join('\n')
+            KEYS.map(([name, text]) => `${name.padEnd(13)} ${text}`).join('\n')
         );
         return;
 
