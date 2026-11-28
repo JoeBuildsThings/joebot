@@ -39,6 +39,23 @@ const OUTSIDE_PROJECT_PATTERNS = [
   /~\/(?!joebot)[^\s]+/
 ];
 
+// Names that usually hold credentials. The child shell never sees them, so
+// commands like env or printenv cannot leak keys into the model context.
+const SECRET_NAME = /(api_?key|_key$|token|secret|passw(or)?d|credential|^auth|_auth$)/i;
+const KEEP = new Set(['SSH_AUTH_SOCK', 'GPG_AGENT_INFO']);
+
+export function childEnv(source = process.env) {
+  const env = {};
+
+  for (const [name, value] of Object.entries(source)) {
+    if (KEEP.has(name) || !SECRET_NAME.test(name)) {
+      env[name] = value;
+    }
+  }
+
+  return env;
+}
+
 function isBlocked(command) {
   return BLOCKED_PATTERNS.some(pattern => pattern.test(command));
 }
@@ -78,6 +95,7 @@ export function runCommand(command) {
       isWindows ? ['/d', '/s', '/c', '"' + command + '"'] : ['-c', command],
       {
         cwd: process.cwd(),
+        env: childEnv(),
         windowsVerbatimArguments: isWindows,
         timeout: TIMEOUT_MS,
         maxBuffer: MAX_OUTPUT_CHARS * 4
