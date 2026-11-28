@@ -83,6 +83,8 @@ class Agent {
     this.trimHistory();
 
     const toolCalls = [];
+    let lastText = '';
+    let lastResult = {};
 
     for (let step = 0; step < MAX_STEPS; step++) {
       if (this.aborted) {
@@ -117,6 +119,11 @@ class Agent {
         this.trimHistory();
 
         return {...result, reply, toolCalls};
+      }
+
+      lastResult = result;
+      if (result.reply?.trim()) {
+        lastText = cleanDashes(result.reply.trim());
       }
 
       this.messages.push({
@@ -255,9 +262,10 @@ class Agent {
       }
     }
 
-    throw new Error(
-      `JOEBOT stopped after ${MAX_STEPS} agent steps to prevent an infinite tool loop.`
-    );
+    const note = `I stopped after ${MAX_STEPS} tool steps without finishing, sir. Say continue if you want me to keep going.`;
+    const reply = lastText ? `${lastText}\n\n${note}` : note;
+    this.messages.push({role: 'assistant', content: reply});
+    return {provider: lastResult.provider, model: lastResult.model, reply, toolCalls, stopped: true};
   }
 }
 
