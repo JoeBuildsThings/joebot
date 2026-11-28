@@ -3,6 +3,7 @@ import personality from './personality.js';
 import {environmentBlock} from '../platform.js';
 import * as profileMemory from './profileMemory.js';
 import {skillsBlock} from './skills.js';
+import {instructionsBlock} from './instructions.js';
 import {estimateTokens, fitMessages} from './context.js';
 
 import * as gemini from './providers/gemini.js';
@@ -37,7 +38,7 @@ function runtimeBlock(candidate) {
 }
 
 function buildSystemPrompt(systemAddition = '', candidate) {
-  const parts = [personality, environmentBlock(), runtimeBlock(candidate), buildMemoryBlock(), skillsBlock(), systemAddition];
+  const parts = [personality, environmentBlock(), runtimeBlock(candidate), buildMemoryBlock(), skillsBlock(), systemAddition, instructionsBlock()];
   return parts.filter(Boolean).join('\n\n');
 }
 
