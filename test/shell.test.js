@@ -26,3 +26,14 @@ test('blocklist stops destructive commands without blocking harmless words', asy
     assert.equal(result.success, true, command);
   }
 });
+
+test('outside project check is driven by platform roots, not hardcoded names', async () => {
+  const {touchesOutsideProject} = await import('../server/tools/shell.js');
+  const opts = {project: '/h/code/app', home: '/h', privateRoots: ['/sdcard', '/storage']};
+  for (const command of ['cat ~/.bashrc', 'ls ~', 'cat /h/notes.txt', 'cp x /sdcard/y', 'ls /storage/emulated/0']) {
+    assert.equal(touchesOutsideProject(command, opts), true, command);
+  }
+  for (const command of ['cat ~/code/app/a.js', 'ls /h/code/app/src', 'node /usr/lib/x.js', 'ls src/a/b', 'git log --format=%h/%s', 'ls /tmp']) {
+    assert.equal(touchesOutsideProject(command, opts), false, command);
+  }
+});

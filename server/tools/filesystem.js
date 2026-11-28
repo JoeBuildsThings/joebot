@@ -1,11 +1,9 @@
 import {promises as fs, constants} from 'fs';
 import path from 'path';
-import os from 'os';
-import {projectRoot, projectRootProblem} from '../platform.js';
+import {projectRoot, projectRootProblem, homeDir, storageLink} from '../platform.js';
 
 const PROJECT_ROOT = projectRoot;
-const HOME = os.homedir();
-const STORAGE_LINK = path.join(HOME, 'storage', 'shared');
+const HOME = homeDir;
 
 const BLOCKED_NAMES = ['.env', '.git', '.ssh', 'node_modules', '.git-credentials'];
 
@@ -19,11 +17,12 @@ async function getAllowedRoots() {
   allowedRootsPromise = (async () => {
     const roots = projectRootProblem ? [] : [PROJECT_ROOT];
 
-    try {
-      const resolvedStorage = await fs.realpath(STORAGE_LINK);
-      roots.push(resolvedStorage);
-    } catch {
-      // Storage not set up yet, project root only.
+    if (storageLink) {
+      try {
+        roots.push(await fs.realpath(storageLink));
+      } catch {
+        // termux-setup-storage has not run yet, project root only.
+      }
     }
 
     return roots;

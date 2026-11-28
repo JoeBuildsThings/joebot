@@ -1,4 +1,5 @@
 import * as filesystem from './filesystem.js';
+import {fileToolScope, pathExample} from '../platform.js';
 import {searchCode} from './search.js';
 import {runCommand} from './shell.js';
 import {searchWeb} from './websearch.js';
@@ -8,12 +9,12 @@ import {getSkill, saveSkill} from '../ai/skills.js';
 
 export const tools = {
   read_file: {
-    description: 'Read a text file. Works for files inside the project directory or anywhere in the phone shared storage folder (~/storage/shared and its subfolders like downloads, dcim, pictures).',
+    description: `Read a text file in ${fileToolScope}. Returns up to 150 numbered lines per call.`,
     requiresApproval: false,
     parameters: {
       type: 'object',
       properties: {
-        path: {type: 'string', description: 'Path of the file to read. Can be relative to the project, or an absolute path like ~/storage/downloads/file.txt.'},
+        path: {type: 'string', description: `File to read: ${pathExample}.`},
         start_line: {type: 'number', description: 'First line to read, starting at 1. Default 1.'},
         end_line: {type: 'number', description: 'Last line to read. Default is up to 150 lines from start_line.'}
       },
@@ -24,12 +25,12 @@ export const tools = {
   },
 
   write_file: {
-    description: 'Write or replace a text file. Works for files inside the project directory or anywhere in the phone shared storage folder (~/storage/shared and its subfolders).',
+    description: `Write or replace a text file in ${fileToolScope}.`,
     requiresApproval: true,
     parameters: {
       type: 'object',
       properties: {
-        path: {type: 'string', description: 'Path of the file to write. Can be relative to the project, or an absolute path like ~/storage/downloads/file.txt.'},
+        path: {type: 'string', description: `File to write: ${pathExample}.`},
         content: {type: 'string', description: 'Complete new contents of the file.'}
       },
       required: ['path', 'content'],
@@ -39,12 +40,12 @@ export const tools = {
   },
 
   list_files: {
-    description: 'List files and directories. Works for the project directory or anywhere in the phone shared storage folder (~/storage/shared and its subfolders like downloads, dcim, pictures, music, movies). Use this whenever the user asks about files anywhere on their phone, not only inside the project.',
+    description: `List files and directories in ${fileToolScope}.`,
     requiresApproval: false,
     parameters: {
       type: 'object',
       properties: {
-        path: {type: 'string', description: 'Directory to list. Can be relative to the project (default .), or an absolute path like ~/storage/downloads.', default: '.'}
+        path: {type: 'string', description: `Directory to list: ${pathExample}. Default is the project folder.`, default: '.'}
       },
       additionalProperties: false
     },

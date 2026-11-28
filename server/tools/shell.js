@@ -1,12 +1,8 @@
 import {execFile} from 'child_process';
 import path from 'path';
-import {projectRoot, projectRootProblem} from '../platform.js';
+import {projectRoot, projectRootProblem, homeDir, shellPrivateRoots} from '../platform.js';
 
 const isWindows = process.platform === 'win32';
-
-function escapeRe(value) {
-  return String(value).replace(/[.*+?^$()|[\]\\{}]/g, '\\$&');
-}
 
 const MAX_OUTPUT_CHARS = 8000;
 const TIMEOUT_MS = 30000;
@@ -36,12 +32,6 @@ const BLOCKED_PATTERNS = [
   new RegExp(AT_COMMAND + '(shutdown|reboot|poweroff|passwd)\\b')
 ];
 
-const OUTSIDE_PROJECT_PATTERNS = [
-  new RegExp('/data/data/com\\.termux/files/home/(?!' + escapeRe(path.basename(process.cwd())) + ')[^\\s]+'),
-  /\/sdcard\//,
-  /\/storage\//,
-  /~\/(?!joebot)[^\s]+/
-];
 
 // Names that usually hold credentials. The child shell never sees them, so
 // commands like env or printenv cannot leak keys into the model context.
@@ -64,13 +54,30 @@ function isBlocked(command) {
   return BLOCKED_PATTERNS.some(pattern => pattern.test(command));
 }
 
-function touchesOutsideProject(command) {
+function within(root, target) {
+  const relative = path.relative(root, target);
+  return relative === '' || (!relative.startsWith('..') && !path.isAbsolute(relative));
+}
+
+// Heuristic: flags ~ or absolute path tokens that land in the home folder or
+// a private root but outside the project. System paths like /usr stay fine.
+export function touchesOutsideProject(
+  command,
+  {project = projectRoot, home = homeDir, privateRoots = shellPrivateRoots} = {}
+) {
   const drives = command.match(/\b[a-zA-Z]:[\\/][^\s"']*/g) || [];
-  const base = process.cwd().toLowerCase().split('\\').join('/');
+  const base = project.toLowerCase().split('\\').join('/');
   if (drives.some(item => !item.toLowerCase().split('\\').join('/').startsWith(base))) {
     return true;
   }
-  return OUTSIDE_PROJECT_PATTERNS.some(pattern => pattern.test(command));
+  const tokens = command.match(/(?<=^|[\s'"=(:])(~(?=\/|$|[\s'"])|\/)[^\s'"`;|&<>()]*/g) || [];
+  return tokens.some(token => {
+    const target = path.resolve(token.startsWith('~') ? path.join(home, token.slice(1)) : token);
+    if (within(project, target)) {
+      return false;
+    }
+    return within(home, target) || privateRoots.some(root => within(root, target));
+  });
 }
 
 export function runCommand(command, signal) {
