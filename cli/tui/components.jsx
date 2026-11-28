@@ -383,17 +383,37 @@ export function Live({item, paused, text}) {
   );
 }
 
-function detailOf(tool, args) {
-  let text = '';
+const PREVIEW_LINES = 15;
+
+// What the user is approving. Shell commands are always shown in full up to
+// PREVIEW_LINES, with a count of anything beyond, so nothing is hidden.
+function approvalLines(tool, args, showAll) {
+  let lines;
   if (tool === 'run_command') {
-    text = String(args.command || '');
+    lines = String(args.command || '').split('\n');
   } else if (tool === 'write_file') {
-    const body = String(args.content || '').split('\n').slice(0, 6).join('\n');
-    text = `${args.path || ''}\n${body}`;
+    lines = [String(args.path || ''), ...String(args.content || '').split('\n')];
   } else {
-    text = JSON.stringify(args);
+    lines = JSON.stringify(args, null, 1).split('\n');
   }
-  return text.slice(0, 500);
+  const limit = showAll ? lines.length : tool === 'write_file' ? 7 : PREVIEW_LINES;
+  const shown = lines.slice(0, limit);
+  const more = lines.length - shown.length;
+  return {shown, more};
+}
+
+function ApprovalBody({approval, showDetail}) {
+  const {shown, more} = approvalLines(approval.tool, argsOf(approval), showDetail);
+  return (
+    <Box flexDirection="column">
+      {shown.map((line, i) => (
+        <Text key={i} color={approval.tool === 'run_command' ? CYAN : undefined} wrap="wrap">
+          {line || ' '}
+        </Text>
+      ))}
+      {more > 0 ? <Text dimColor>{`[${more} more lines, press d to show all]`}</Text> : null}
+    </Box>
+  );
 }
 
 export function ApprovalCard({approval, decisions, choice, showDetail}) {
@@ -410,12 +430,10 @@ export function ApprovalCard({approval, decisions, choice, showDetail}) {
         paddingX={1}
         marginBottom={1}
       >
-        <Text>
-          <Text bold color="yellow">
-            {risky ? 'Run? ' : 'Allow? '}
-          </Text>
-          {clip(toolLabel(approval.tool, args), Math.max(10, width() - 16))}
+        <Text bold color="yellow">
+          {risky ? 'Run this command?' : `Allow ${toolLabel(approval.tool, args)}?`}
         </Text>
+        <ApprovalBody approval={approval} showDetail={showDetail} />
         <Text>
           {labels.map((label, i) => (
             <Text key={i} color={i === choice ? ACCENT : undefined} bold={i === choice}>
@@ -427,7 +445,6 @@ export function ApprovalCard({approval, decisions, choice, showDetail}) {
       </Box>
     );
   }
-  const open = risky ? showDetail : true;
   return (
     <Box
       flexDirection="column"
@@ -439,8 +456,8 @@ export function ApprovalCard({approval, decisions, choice, showDetail}) {
       <Text bold color="yellow">
         {risky ? 'Run this command?' : 'Allow this action?'}
       </Text>
-      <Text>{toolLabel(approval.tool, args)}</Text>
-      {open ? <Text dimColor>{detailOf(approval.tool, args)}</Text> : null}
+      {risky ? null : <Text>{toolLabel(approval.tool, args)}</Text>}
+      <ApprovalBody approval={approval} showDetail={showDetail} />
       {decisions.map((decision, i) => (
         <Text key={decision} color={i === choice ? ACCENT : undefined}>
           {i === choice ? '❯ ' : '  '}
@@ -448,7 +465,7 @@ export function ApprovalCard({approval, decisions, choice, showDetail}) {
         </Text>
       ))}
       <Text dimColor>
-        enter select · y once{decisions.includes('session') ? ' · a session' : ''} · n deny{risky ? ' · d details' : ''}
+        enter select · y once{decisions.includes('session') ? ' · a session' : ''} · n deny · d show all
       </Text>
     </Box>
   );
