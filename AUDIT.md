@@ -113,6 +113,9 @@ Severity: critical, high, medium, low. Status is open unless noted.
 | DF4 | UI work, a broken module | When the agent failed to load, a stack trace printed and every message got "Agent is still starting" forever. | Keep the load error and answer with it plainly. | fixed |
 | DF5 | UI work at 40 columns | Ink wrapped reply text in flexGrow boxes at the wrong width, stranding single words on their own line. | Explicit widths for reply, bullet and note text; code wraps manually with its gutter kept. | fixed |
 | DF6 | Phase 3 recheck | NO_COLOR was not respected: 113 color codes. The Phase 1 check said 0 only because this container runs TERM=linux. chalk ignores NO_COLOR and reads the environment when Ink loads. | The launcher sets FORCE_COLOR=0 for a non empty NO_COLOR before the TUI loads. Verified 0 codes with it, 44 without. | fixed |
+| DF7 | Dogfood task a | read_file returns 150 lines and puts the "more lines" note at the end; the model summarized a 233 line file from its first 150 lines and silently left out remember and forget. | State the range and that more lines remain at the top of the result, not just the bottom. | open |
+| DF8 | Dogfood task b | Asked to write and run a file, the model replied "Shall I create broken.js?" instead of acting, doubling the approval the card already gives. | Dev rules now say to call the tool in the same reply, since the card is the confirmation. Rerun twice: write, run, exit 1, fix, exit 0. | fixed |
+| DF9 | Dogfood task b | A failing command showed a bare "exit 1": the summary read stdout, and the error was on stderr. | Show the first stderr line when a command fails. | open |
 | DF3 | Live P3 check | openai/gpt-oss-120b:free was withdrawn; earlier test turns that failed over to OpenRouter ran on the paid model and cost about 0.4 cents. | Free default plus a guard refusing ids without :free. | fixed |
 
 Phase 4 tasks a to e pending.
