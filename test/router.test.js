@@ -57,7 +57,8 @@ test('OpenRouter refuses paid model ids', async () => {
 function okFetch(calls) {
   return async (url, options) => {
     calls.push({url: String(url), body: JSON.parse(options.body)});
-    return {ok: true, status: 200, json: async () => ({choices: [{message: {content: 'hi'}}]})};
+    const payload = {choices: [{message: {content: 'hi'}}]};
+    return {ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload)};
   };
 }
 
@@ -78,4 +79,13 @@ test('a preferred model is tried first', async () => {
   const result = await generate({messages: [{role: 'user', content: 'hi'}], prefer: openrouter});
   assert.equal(result.provider, 'openrouter');
   assert.match(calls[0].body.messages[0].content, /provider openrouter/);
+});
+
+test('an HTML error page from OpenRouter gives a readable error', async () => {
+  const openrouter = await import('../server/ai/providers/openrouter.js');
+  globalThis.fetch = async () => ({ok: false, status: 502, text: async () => '<html><body>Bad gateway</body></html>'});
+  await assert.rejects(
+    openrouter.generate({model: 'x:free', messages: []}),
+    /status 502: <html><body>Bad gateway/
+  );
 });
