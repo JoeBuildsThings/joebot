@@ -89,3 +89,16 @@ test('an HTML error page from OpenRouter gives a readable error', async () => {
     /status 502: <html><body>Bad gateway/
   );
 });
+
+test('streamed Groq tool calls always get an id', async () => {
+  const groq = await import('../server/ai/providers/groq.js');
+  const lines = [
+    'data: {"choices":[{"delta":{"tool_calls":[{"index":0,"function":{"name":"list_files","arguments":"{}"}}]}}]}',
+    'data: [DONE]',
+    ''
+  ].join('\n');
+  globalThis.fetch = async () => ({ok: true, status: 200, body: [new TextEncoder().encode(lines)]});
+  const result = await groq.generate({model: 'm', messages: [], onText: () => {}});
+  assert.equal(result.toolCalls.length, 1);
+  assert.ok(result.toolCalls[0].id);
+});
