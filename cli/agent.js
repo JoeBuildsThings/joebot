@@ -1,5 +1,7 @@
 import {setLastUserText} from '../server/tools/exactquery.js';
 import fs from 'fs';
+import path from 'path';
+import {fileURLToPath} from 'url';
 import {generate} from '../server/ai/router.js';
 import {tools, executeTool, getToolDefinitions} from '../server/tools/index.js';
 import {fitMessages, totalTokens, truncateToolResult} from '../server/ai/context.js';
@@ -21,12 +23,16 @@ const AGENT_INSTRUCTIONS = `DEV MODE RULES (only when Joe is working on code, fi
 * When Joe shares something worth keeping about himself or his work, call remember. When he corrects it, call forget.
 * For a multi step task, say in one line what you are about to do, and finish with a short recap: what you found, what you did, what is left.`;
 
+const TIMING_LOG = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'joebot-timing.log');
+
+// Opt in with JOEBOT_TIMING=1. Written under data/, not the start folder.
 function logTiming(line) {
   if (!process.env.JOEBOT_TIMING) {
     return;
   }
   try {
-    fs.appendFileSync('joebot-timing.log', new Date().toISOString() + ' ' + line + '\n');
+    fs.mkdirSync(path.dirname(TIMING_LOG), {recursive: true});
+    fs.appendFileSync(TIMING_LOG, new Date().toISOString() + ' ' + line + '\n');
   } catch {}
 }
 
