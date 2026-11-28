@@ -2,7 +2,9 @@ import {promises as fs} from 'fs';
 import path from 'path';
 import {resolveSafePath} from './filesystem.js';
 
-const PROJECT_ROOT = process.cwd();
+import {projectRoot} from '../platform.js';
+
+const PROJECT_ROOT = projectRoot;
 const IGNORED_DIRS = new Set(['node_modules', '.git', 'data']);
 const MAX_RESULTS = 40;
 

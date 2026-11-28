@@ -1,5 +1,6 @@
 import {execFile} from 'child_process';
 import path from 'path';
+import {projectRoot, projectRootProblem} from '../platform.js';
 
 const isWindows = process.platform === 'win32';
 
@@ -76,6 +77,11 @@ export function runCommand(command) {
       return;
     }
 
+    if (projectRootProblem) {
+      reject(new Error(projectRootProblem));
+      return;
+    }
+
     if (isBlocked(command)) {
       reject(new Error('This command is blocked for safety reasons.'));
       return;
@@ -94,7 +100,7 @@ export function runCommand(command) {
       isWindows ? 'cmd.exe' : 'sh',
       isWindows ? ['/d', '/s', '/c', '"' + command + '"'] : ['-c', command],
       {
-        cwd: process.cwd(),
+        cwd: projectRoot,
         env: childEnv(),
         windowsVerbatimArguments: isWindows,
         timeout: TIMEOUT_MS,
