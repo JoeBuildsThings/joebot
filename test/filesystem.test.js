@@ -48,3 +48,12 @@ test('huge and binary files are refused instead of loaded', async () => {
   await assert.rejects(readFile('test/tmp_fs/big.log'), /over the 2 MB text limit/);
   await assert.rejects(readFile('test/tmp_fs/pic.bin'), /binary/);
 });
+
+test('read_file says at the top whether more lines remain', async () => {
+  fs.writeFileSync(path.join(here, 'long.txt'), Array.from({length: 400}, (_, i) => `line ${i + 1}`).join('\n'));
+  const first = await readFile('test/tmp_fs/long.txt');
+  assert.match(first.content, /^\[Lines 1 to 151 of 400\. More lines remain: call read_file with start_line 152/);
+  assert.equal(first.complete, false);
+  const last = await readFile('test/tmp_fs/long.txt', 300);
+  assert.match(last.content, /^\[Lines 300 to 400 of 400, the end of the file\.\]/);
+});
