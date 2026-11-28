@@ -2,10 +2,14 @@ import {setLastUserText} from '../server/tools/exactquery.js';
 import fs from 'fs';
 import {generate} from '../server/ai/router.js';
 import {tools, executeTool, getToolDefinitions} from '../server/tools/index.js';
+import {fitMessages, totalTokens, truncateToolResult} from '../server/ai/context.js';
 
 const MAX_STEPS = 8;
-const MAX_TOOL_RESULT_CHARS = 2000;
-const MAX_HISTORY_MESSAGES = 20;
+// Tool output is cut before it enters history so one big result cannot
+// grow every later request. The router trims further per provider budget.
+const MAX_TOOL_RESULT_CHARS = 4000;
+const MAX_READ_FILE_CHARS = 8000;
+const MAX_HISTORY_TOKENS = 60000;
 
 const AGENT_INSTRUCTIONS = `
 You are working inside Joe's JOEBOT project. The rules below apply when he is doing build work, such as code, files, or commands. For normal conversation, answer directly and do not use tools.
@@ -27,40 +31,6 @@ Rules:
 - Give a concise final answer that stands on its own.
 - Report failures in the first sentence of your reply.
 `;
-
-function truncateToolResult(result, limit = MAX_TOOL_RESULT_CHARS) {
-  const serialized = JSON.stringify(result);
-
-  if (serialized.length <= limit) {
-    return serialized;
-  }
-
-  if (Array.isArray(result)) {
-    const kept = [];
-    let size = 20;
-
-    for (const item of result) {
-      const itemText = JSON.stringify(item);
-
-      if (size + itemText.length > limit) {
-        break;
-      }
-
-      kept.push(item);
-      size += itemText.length;
-    }
-
-    const omitted = result.length - kept.length;
-
-    return JSON.stringify({
-      items: kept,
-      truncated: omitted > 0,
-      omittedCount: omitted > 0 ? omitted : undefined
-    });
-  }
-
-  return serialized.slice(0, limit) + '...[truncated]';
-}
 
 function logTiming(line) {
   if (!process.env.JOEBOT_TIMING) {
@@ -90,17 +60,13 @@ class Agent {
     return this.messages.length;
   }
 
+  getContextTokens() {
+    return totalTokens(this.messages);
+  }
+
   trimHistory() {
-    while (this.messages.length > MAX_HISTORY_MESSAGES) {
-      const next = this.messages.findIndex(
-        (message, index) => index > 0 && message.role === 'user'
-      );
-
-      if (next < 0) {
-        break;
-      }
-
-      this.messages.splice(0, next);
+    if (totalTokens(this.messages) > MAX_HISTORY_TOKENS) {
+      this.messages = fitMessages(this.messages, MAX_HISTORY_TOKENS);
     }
   }
 
@@ -263,7 +229,7 @@ class Agent {
           role: 'tool',
           tool_call_id: call.id,
           name,
-          content: truncateToolResult(toolResult, name === 'read_file' ? 12000 : MAX_TOOL_RESULT_CHARS)
+          content: truncateToolResult(toolResult, name === 'read_file' ? MAX_READ_FILE_CHARS : MAX_TOOL_RESULT_CHARS)
         });
       }
 

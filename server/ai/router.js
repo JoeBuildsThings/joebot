@@ -3,6 +3,7 @@ import personality from './personality.js';
 import {environmentBlock} from '../platform.js';
 import * as profileMemory from './profileMemory.js';
 import {skillsBlock} from './skills.js';
+import {estimateTokens, fitMessages} from './context.js';
 
 import * as gemini from './providers/gemini.js';
 import * as groq from './providers/groq.js';
@@ -53,8 +54,7 @@ export async function generate({
   onReset = null
 }) {
   const systemPrompt = buildSystemPrompt(systemAddition);
-
-  const finalMessages = [{role: 'system', content: systemPrompt}, ...messages];
+  const fixedTokens = estimateTokens(systemPrompt) + estimateTokens(JSON.stringify(tools || []));
 
   const failures = [];
 
@@ -64,6 +64,9 @@ export async function generate({
     if (!provider) {
       continue;
     }
+
+    const budget = Math.max(500, (candidate.inputTokens || 30000) - fixedTokens);
+    const finalMessages = [{role: 'system', content: systemPrompt}, ...fitMessages(messages, budget)];
 
     let streamed = false;
 
