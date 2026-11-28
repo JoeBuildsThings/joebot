@@ -32,9 +32,25 @@ function buildMemoryBlock() {
   return `PERSONAL MEMORY\n${list}`;
 }
 
-function buildSystemPrompt(systemAddition = '') {
-  const parts = [personality, environmentBlock(), buildMemoryBlock(), skillsBlock(), systemAddition];
+function runtimeBlock(candidate) {
+  return `RUNTIME\nYou are running on provider ${candidate.provider}, model ${candidate.model}. If asked which model or provider you are, say exactly this. If a provider fails, JOEBOT falls back to the next one in its list, so this can change between replies.`;
+}
+
+function buildSystemPrompt(systemAddition = '', candidate) {
+  const parts = [personality, environmentBlock(), runtimeBlock(candidate), buildMemoryBlock(), skillsBlock(), systemAddition];
   return parts.filter(Boolean).join('\n\n');
+}
+
+export function listModels() {
+  return models.all.map(({provider, model}) => ({provider, model}));
+}
+
+function orderCandidates(prefer) {
+  if (!prefer) {
+    return models.all;
+  }
+  const first = models.all.filter(item => item.provider === prefer.provider && item.model === prefer.model);
+  return [...first, ...models.all.filter(item => !first.includes(item))];
 }
 
 function assertValidProviderResult(result, providerName) {
@@ -60,19 +76,20 @@ export async function generate({
   toolChoice = 'auto',
   onText = null,
   onReset = null,
-  signal = null
+  signal = null,
+  prefer = null
 }) {
-  const systemPrompt = buildSystemPrompt(systemAddition);
-  const fixedTokens = estimateTokens(systemPrompt) + estimateTokens(JSON.stringify(tools || []));
-
   const failures = [];
 
-  for (const candidate of models.all) {
+  for (const candidate of orderCandidates(prefer)) {
     const provider = providers[candidate.provider];
 
     if (!provider) {
       continue;
     }
+
+    const systemPrompt = buildSystemPrompt(systemAddition, candidate);
+    const fixedTokens = estimateTokens(systemPrompt) + estimateTokens(JSON.stringify(tools || []));
 
     const budget = Math.max(500, (candidate.inputTokens || 30000) - fixedTokens);
     const finalMessages = [{role: 'system', content: systemPrompt}, ...fitMessages(messages, budget)];

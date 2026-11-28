@@ -407,6 +407,47 @@ function App() {
         setEpoch(value => value + 1);
         return;
 
+      case '/model': {
+        const {listModels} = await import('../../server/ai/router.js');
+        const list = listModels();
+        const target = agentRef.current;
+        if (!target) {
+          say(command, 'Agent is still starting. Try again in a moment.');
+          return;
+        }
+        if (!arg) {
+          const pinned = target.preferred;
+          const rows = list.map((item, i) => {
+            const marks = [
+              pinned && pinned.provider === item.provider && pinned.model === item.model ? 'first' : null,
+              meta.provider === item.provider && meta.model === item.model ? 'last reply' : null
+            ].filter(Boolean);
+            return `${String(i + 1).padStart(2)}. ${item.provider} ${item.model}${marks.length ? `  (${marks.join(', ')})` : ''}`;
+          });
+          say(
+            command,
+            `${rows.join('\n')}\n\nOrder: ${pinned ? `${pinned.provider} first, then the rest` : 'automatic, top to bottom'}.\nPick one with /model 2 or /model groq. /model auto restores the order.`
+          );
+          return;
+        }
+        if (arg.toLowerCase() === 'auto') {
+          target.preferred = null;
+          say(command, 'Back to the automatic order.');
+          return;
+        }
+        const pick = /^\d+$/.test(arg)
+          ? list[Number(arg) - 1]
+          : list.find(item => item.provider === arg.toLowerCase() || item.model === arg);
+        if (!pick) {
+          say(command, `No model matches ${arg}. Type /model to see the list.`);
+          return;
+        }
+        target.preferred = pick;
+        setMeta({provider: pick.provider, model: pick.model});
+        say(command, `Using ${pick.provider} ${pick.model} first. The others stay as fallback.`);
+        return;
+      }
+
       case '/skills': {
         const list = listSkills();
         say(
