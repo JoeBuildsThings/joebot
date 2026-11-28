@@ -7,6 +7,8 @@ const gemini = await import('../server/ai/providers/gemini.js');
 function capture(reply) {
   const sent = [];
   globalThis.fetch = async (url, options) => {
+    assert.ok(!String(url).includes('key='), 'key must not be in the URL');
+    assert.equal(options.headers['x-goog-api-key'], 'test');
     sent.push(JSON.parse(options.body));
     return {ok: true, status: 200, json: async () => reply};
   };
