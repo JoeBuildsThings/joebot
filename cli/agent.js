@@ -3,6 +3,7 @@ import fs from 'fs';
 import {generate} from '../server/ai/router.js';
 import {tools, executeTool, getToolDefinitions} from '../server/tools/index.js';
 import {fitMessages, totalTokens, truncateToolResult} from '../server/ai/context.js';
+import {cleanDashes} from '../server/ai/style.js';
 
 const MAX_STEPS = 8;
 // Tool output is cut before it enters history so one big result cannot
@@ -111,10 +112,11 @@ class Agent {
       logTiming(`step ${step} model ${Date.now() - stepStart}ms provider ${result.provider} model ${result.model} promptChars ${JSON.stringify(this.messages).length + AGENT_INSTRUCTIONS.length + JSON.stringify(this.toolDefinitions).length} toolCalls ${(result.toolCalls || []).length}`);
 
       if (!result.toolCalls || result.toolCalls.length === 0) {
-        this.messages.push({role: 'assistant', content: result.reply});
+        const reply = cleanDashes(result.reply);
+        this.messages.push({role: 'assistant', content: reply});
         this.trimHistory();
 
-        return {...result, toolCalls};
+        return {...result, reply, toolCalls};
       }
 
       this.messages.push({
