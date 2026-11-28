@@ -129,9 +129,15 @@ export async function generate({
     }
   }
 
+  // A streamed call can arrive without an id, which breaks the next request
+  // that answers it, so give it one.
+  const toolCalls = calls
+    .filter(call => call && call.function.name)
+    .map((call, index) => (call.id ? call : {...call, id: `groq_call_${index}_${Date.now()}`}));
+
   return {
     reply,
-    toolCalls: calls.filter(call => call && call.function.name),
+    toolCalls,
     raw: null
   };
 }
