@@ -1,8 +1,9 @@
 import {promises as fs, constants} from 'fs';
 import path from 'path';
 import os from 'os';
+import {projectRoot, projectRootProblem} from '../platform.js';
 
-const PROJECT_ROOT = process.cwd();
+const PROJECT_ROOT = projectRoot;
 const HOME = os.homedir();
 const STORAGE_LINK = path.join(HOME, 'storage', 'shared');
 
@@ -16,7 +17,7 @@ async function getAllowedRoots() {
   }
 
   allowedRootsPromise = (async () => {
-    const roots = [PROJECT_ROOT];
+    const roots = projectRootProblem ? [] : [PROJECT_ROOT];
 
     try {
       const resolvedStorage = await fs.realpath(STORAGE_LINK);
@@ -71,7 +72,7 @@ export async function resolveSafePath(inputPath) {
   const withinAllowedRoot = allowedRoots.some(root => isWithin(root, resolved));
 
   if (!withinAllowedRoot) {
-    throw new Error('Path is outside the allowed project and storage folders.');
+    throw new Error(projectRootProblem || 'Path is outside the allowed project and storage folders.');
   }
 
   const segments = resolved.split(path.sep);
