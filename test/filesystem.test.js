@@ -34,3 +34,10 @@ test('normal writes inside the project still work', async () => {
   const result = await writeFile('test/tmp_fs/sub/ok.txt', 'hello');
   assert.equal(result.bytesWritten, 5);
 });
+
+test('every dotenv variant is blocked, similar names are not', async () => {
+  await assert.rejects(readFile('test/tmp_fs/.env.local'), /blocked/);
+  await assert.rejects(readFile('test/tmp_fs/.env.production'), /blocked/);
+  const ok = await readFile('test/tmp_fs/notes.env.md');
+  assert.match(ok.content, /fine/);
+});
