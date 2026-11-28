@@ -70,7 +70,7 @@ Severity: critical, high, medium, low. Status is open unless noted.
 | M1 | server/tools/filesystem.js:87, server/tools/search.js:32 | read_file and search_code load whole files of any size into memory, binary included. A large file can stall a 4 GB laptop. | stat first; refuse over 2 MB and skip files with NUL bytes. | fixed |
 | M2 | server/tools/index.js:5, server/tools/composio.js:1 | Composio SDK is imported at startup for a tool that only fires on explicit request: 131 ms and 31 MB every launch. | Import it lazily inside the use_composio execute. | fixed |
 | M3 | bin/joebot.js:14 | Launcher spawns tsx, which spawns node again: 3 processes, about 230 MB total. | Load env and register tsx in process, then import App.jsx, so one process. | fixed |
-| T1 | cli/tui/components.jsx:40, :105, :498 | Widths are read once per render, so resizing 120 to 40 leaves stacked ghost rules and two prompts. Proven. Termux rotation and keyboard toggles hit this. | Track columns in state on stdout resize and clear the live region before redraw. | open |
+| T1 | cli/tui/components.jsx:40, :105, :498 | Widths are read once per render, so resizing 120 to 40 leaves stacked ghost rules and two prompts. Proven. Termux rotation and keyboard toggles hit this. | Track columns in state on stdout resize and clear the live region before redraw. | fixed |
 | T2 | cli/tui/components.jsx:9, :11, :85, :499 | No ASCII fallback. TERM=dumb still gets box drawing, spinner braille and sync escape codes. NO_COLOR is already respected (0 color codes, proven). | One glyph table in the platform module, ASCII when TERM is dumb or locale is not UTF 8. | fixed for glyphs and color; terminals with no cursor control at all remain unsupported by Ink |
 | T3 | cli/tui/App.jsx:348 | A chunk containing text plus Enter (paste, piped input, some Termux keyboards) is never submitted; the newline becomes a space. Proven. | Split chunks on CR and submit after inserting the text before it. | fixed |
 | W1 | server/index.js:21 | Web server imports ./ai/memory.js, deleted in 423500e, so `npm start` crashes on boot. Proven. | Remove the import and the extractExplicitMemory call. | fixed |
@@ -90,7 +90,7 @@ Severity: critical, high, medium, low. Status is open unless noted.
 | L7 | cli/agent.js:70 | Timing log is written to whatever folder the user launched from. | Write under the data folder. | fixed |
 | L8 | server/ai/router.js:78, server/ai/profileMemory.js:36 | console output inside the Ink TUI can corrupt the frame. | Route through a logger that is silent in TUI mode. | no change needed: Ink patches console by default |
 | L9 | cli/tui/App.jsx:557 | persist runs inside a state updater, a side effect React may repeat. | Persist in an effect after items change. | fixed |
-| L10 | cli/tui/components.jsx:100 | Welcome hint wraps at 40 columns. | Short hint under 60 columns (part of Phase 3). | open |
+| L10 | cli/tui/components.jsx:100 | Welcome hint wraps at 40 columns. | Short hint under 60 columns (part of Phase 3). | fixed |
 | L11 | cli/index.js, cli/repl.js, cli/renderer.js, cli/tui/markdown.js | Dead code: CommonJS in an ESM package requiring a missing ./input; markdown.js is imported nowhere, so marked and marked-terminal are unused. | Delete with your approval. | fixed |
 | L12 | cli/sessions.js:18 | Saved sessions hold raw tool output, so anything read (including S1 leaks) sits on disk in plain text. | Fixed by S1 and S6; optionally redact key shaped strings before save. | fixed at the source by S1 and S6 |
 
@@ -110,6 +110,8 @@ Severity: critical, high, medium, low. Status is open unless noted.
 |---|---|---|---|---|
 | DF1 | Live personality test during F1 | Models still write em dashes, en dashes and non breaking hyphens despite the prompt rule. | Clean final replies outside code: dashes to commas, number ranges to "to", unicode hyphens to plain. | fixed |
 | DF2 | Live bug a test during A1 | Trimming dropped the first turn silently, so the model answered "what did I ask first" wrongly. | Leave a context note listing trimmed user messages. | fixed |
+| DF4 | UI work, a broken module | When the agent failed to load, a stack trace printed and every message got "Agent is still starting" forever. | Keep the load error and answer with it plainly. | fixed |
+| DF5 | UI work at 40 columns | Ink wrapped reply text in flexGrow boxes at the wrong width, stranding single words on their own line. | Explicit widths for reply, bullet and note text; code wraps manually with its gutter kept. | fixed |
 | DF3 | Live P3 check | openai/gpt-oss-120b:free was withdrawn; earlier test turns that failed over to OpenRouter ran on the paid model and cost about 0.4 cents. | Free default plus a guard refusing ids without :free. | fixed |
 
 Phase 4 tasks a to e pending.

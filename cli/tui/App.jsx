@@ -3,18 +3,21 @@ import {Box, Static, useApp, useInput, render} from 'ink';
 import {listSkills} from '../../server/ai/skills.js';
 import {listSessions, loadSession, saveSession, newSessionId, ago} from '../sessions.js';
 import {sessionKey, decisionsFor} from '../approvals.js';
+import {g} from './glyphs.js';
 
 import {
   COMMANDS,
+  KEYS,
+  LayoutContext,
+  layoutFor,
+  formatTokens,
   Welcome,
   Message,
   Live,
   ApprovalCard,
   CommandMenu,
-  Prompt,
-  Rule,
+  PromptBox,
   Footer,
-  argsOf,
   detailOfEvent
 } from './components.jsx';
 
@@ -28,8 +31,11 @@ function App() {
 
   const [items, setItems] = useState([WELCOME]);
   const [epoch, setEpoch] = useState(0);
+  const [size, setSize] = useState({columns: process.stdout.columns, rows: process.stdout.rows});
+  const layout = useMemo(() => layoutFor(size.columns, size.rows), [size]);
   const [live, setLive] = useState(null);
   const [agent, setAgent] = useState(null);
+  const [loadError, setLoadError] = useState('');
   const [meta, setMeta] = useState({provider: null, model: null});
   const metaRef = useRef(meta);
   metaRef.current = meta;
@@ -67,9 +73,13 @@ function App() {
     [editor.text]
   );
 
+  const commandLabel = useRef('');
+
+  // Show a command result as a transcript entry, labeled with what was typed.
   function say(input, reply) {
     const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-    setItems(previous => [...previous, {id, input, reply}]);
+    const label = input.startsWith('/') && commandLabel.current.startsWith(input) ? commandLabel.current : input;
+    setItems(previous => [...previous, {id, input: label, reply}]);
   }
 
   useEffect(() => {
@@ -150,7 +160,7 @@ function App() {
         setAgent(instance);
       })
       .catch(error => {
-        console.error('Failed to load JOEBOT agent:', error);
+        setLoadError(error.message);
         setAgent(null);
       });
 
@@ -168,6 +178,31 @@ function App() {
     }, 80);
     return () => clearInterval(timer);
   }, [busy]);
+
+  // Redraw on resize. A width change reprints the whole transcript at the new
+  // width, since old lines would wrap into ghosts. A height change only, like
+  // the Termux keyboard opening, just re-renders the live area.
+  useEffect(() => {
+    let timer = null;
+    let lastColumns = process.stdout.columns;
+    const onResize = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const next = {columns: process.stdout.columns, rows: process.stdout.rows};
+        if (next.columns !== lastColumns) {
+          lastColumns = next.columns;
+          process.stdout.write('\x1b[2J\x1b[3J\x1b[H');
+          setEpoch(value => value + 1);
+        }
+        setSize(next);
+      }, 120);
+    };
+    process.stdout.on('resize', onResize);
+    return () => {
+      clearTimeout(timer);
+      process.stdout.off('resize', onResize);
+    };
+  }, []);
 
   function shrinkArgs(args) {
     const out = {};
@@ -364,6 +399,16 @@ function App() {
         return;
       }
 
+      if (key.home) {
+        setEditor(e => ({...e, cursor: 0}));
+        return;
+      }
+
+      if (key.end) {
+        setEditor(e => ({...e, cursor: e.text.length}));
+        return;
+      }
+
       if (key.leftArrow) {
         setEditor(e => ({...e, cursor: Math.max(0, e.cursor - 1)}));
         return;
@@ -530,7 +575,13 @@ function App() {
       }
 
       case '/help':
-        say(command, COMMANDS.map(([name, text]) => `${name.padEnd(14)} ${text}`).join('\n'));
+        say(
+          command,
+          'Commands\n' +
+            COMMANDS.map(([name, text]) => `  ${name.padEnd(13)} ${text}`).join('\n') +
+            '\n\nKeys\n' +
+            KEYS.map(([name, text]) => `  ${name.padEnd(13)} ${text}`).join('\n')
+        );
         return;
 
       case '/status':
@@ -539,7 +590,7 @@ function App() {
           `Agent: ${agent ? 'connected' : 'loading'}\n` +
             `Provider: ${meta.provider || 'auto'}\n` +
             `Model: ${meta.model || 'auto'}\n` +
-            `Context: ${agent?.getContextSize?.() || 0} messages`
+            `Context: about ${formatTokens(agent?.getContextTokens?.() || 0)} tokens in ${agent?.getContextSize?.() || 0} messages`
         );
         return;
 
@@ -581,7 +632,7 @@ function App() {
       case '/compact':
         say(
           command,
-          `Context compaction is not enabled yet.\nCurrent context: ${agent?.getContextSize?.() || 0} messages.`
+          `History is trimmed automatically to each provider's budget.\nCurrent context: about ${formatTokens(agent?.getContextTokens?.() || 0)} tokens in ${agent?.getContextSize?.() || 0} messages.`
         );
         return;
 
@@ -622,12 +673,18 @@ function App() {
 
     if (text.startsWith('/')) {
       const parts = text.split(/\s+/);
+      commandLabel.current = text;
       await runCommand(parts[0].toLowerCase(), parts.slice(1).join(' '));
       return;
     }
 
     if (!agent) {
-      say(text, 'Agent is still starting. Try again in a moment.');
+      say(
+        text,
+        loadError
+          ? `The agent failed to load, so I cannot answer: ${loadError}. Fix that and restart JOEBOT.`
+          : 'Agent is still starting. Try again in a moment.'
+      );
       return;
     }
 
@@ -659,41 +716,44 @@ function App() {
     }
   }
 
+  const tokens = agent?.getContextTokens?.() || 0;
+  const status = [
+    meta.provider || 'auto',
+    meta.model ? (layout.compact ? meta.model.split('/').pop() : meta.model) : null,
+    tokens ? `${formatTokens(tokens)} ctx` : null
+  ]
+    .filter(Boolean)
+    .join(layout.compact ? ' ' : ` ${g.sep} `);
+
   return (
-    <Box flexDirection="column">
-      <Static key={epoch} items={items}>
-        {item => (
-          <Box key={item.id} flexDirection="column">
-            {item.welcome ? <Welcome /> : <Message item={item} />}
-          </Box>
-        )}
-      </Static>
+    <LayoutContext.Provider value={layout}>
+      <Box flexDirection="column">
+        <Static key={epoch} items={items}>
+          {item => (
+            <Box key={item.id} flexDirection="column">
+              {item.welcome ? <Welcome /> : <Message item={item} />}
+            </Box>
+          )}
+        </Static>
 
-      {live ? <Live item={live} paused={Boolean(approval)} text={stream} /> : null}
+        {live ? <Live item={live} paused={Boolean(approval)} text={stream} /> : null}
 
-      {approval ? (
-        <ApprovalCard approval={approval} decisions={decisions} choice={choice} showDetail={showDetail} />
-      ) : null}
+        {approval ? (
+          <ApprovalCard approval={approval} decisions={decisions} choice={choice} showDetail={showDetail} />
+        ) : null}
 
-      <Rule />
-      <Prompt
-        text={editor.text}
-        cursor={editor.cursor}
-        active={!approval}
-        placeholder={busy ? 'Working, you can keep typing' : 'Message JOEBOT'}
-      />
-      <Rule />
+        <PromptBox
+          text={editor.text}
+          cursor={editor.cursor}
+          active={!approval}
+          placeholder={busy ? 'Working. Type ahead, esc to stop' : 'Message JOEBOT'}
+        />
 
-      {!approval ? <CommandMenu matches={matches} selected={selected} /> : null}
+        {!approval ? <CommandMenu matches={matches} selected={selected} /> : null}
 
-      <Footer
-        provider={meta.provider}
-        model={meta.model}
-        context={agent?.getContextSize?.() || 0}
-        approval={Boolean(approval)}
-        notice={notice}
-      />
-    </Box>
+        <Footer status={status} approval={Boolean(approval)} notice={notice} />
+      </Box>
+    </LayoutContext.Provider>
   );
 }
 
