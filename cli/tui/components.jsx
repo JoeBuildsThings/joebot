@@ -219,7 +219,9 @@ function summarize(event) {
       return 'Written';
     case 'run_command': {
       const code = result.exitCode ?? result.code ?? result.status;
-      const line = text.trim().split('\n')[0] || '';
+      // A failure's reason is usually on stderr; prefer the line naming it.
+      const errors = code ? String(result.stderr || '').split('\n').map(l => l.trim()).filter(Boolean) : [];
+      const line = errors.find(l => /error/i.test(l)) || errors[0] || text.trim().split('\n')[0] || '';
       return [code !== undefined ? `exit ${code}` : 'Done', clip(line, 50)]
         .filter(Boolean)
         .join(` ${g.sep} `);
