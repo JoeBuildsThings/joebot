@@ -13,6 +13,13 @@ if (fs.existsSync(envFile)) {
   process.loadEnvFile(envFile);
 }
 
+// no-color.org: a non empty NO_COLOR turns color off. chalk does not check
+// it, and it reads the environment when Ink is first imported, so this has
+// to happen here, before the TUI loads.
+if (process.env.NO_COLOR) {
+  process.env.FORCE_COLOR = '0';
+}
+
 try {
   const {register} = await import('tsx/esm/api');
   register();
