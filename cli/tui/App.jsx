@@ -382,6 +382,17 @@ function App() {
         return;
       }
 
+      // Text plus one trailing Enter in a single chunk (some phone keyboards,
+      // piped input) is typing then submit. A multi line paste is joined
+      // into one line and not sent.
+      const lines = ch.split(/\r\n|\r|\n/);
+      if (lines.length === 2 && lines[1] === '') {
+        const typed = editor.text.slice(0, editor.cursor) + lines[0] + editor.text.slice(editor.cursor);
+        setEditor({text: typed, cursor: typed.length});
+        submit(typed);
+        return;
+      }
+
       const clean = ch.replace(/[\r\n]+/g, ' ');
       setEditor(e => ({
         text: e.text.slice(0, e.cursor) + clean + e.text.slice(e.cursor),
@@ -580,19 +591,19 @@ function App() {
     }
   }
 
-  async function submit() {
-    let text = editor.text.trim();
+  async function submit(raw = editor.text) {
+    let text = raw.trim();
 
     if (!text || busyRef.current) {
       return;
     }
 
-    if (
-      text.startsWith('/') &&
-      matches.length &&
-      !COMMANDS.some(([name]) => name === text.toLowerCase())
-    ) {
-      text = matches[Math.min(selected, matches.length - 1)][0];
+    const candidates =
+      text.startsWith('/') && !text.includes(' ')
+        ? COMMANDS.filter(([name]) => name.startsWith(text.toLowerCase()))
+        : [];
+    if (candidates.length && !COMMANDS.some(([name]) => name === text.toLowerCase())) {
+      text = candidates[Math.min(selected, candidates.length - 1)][0];
     }
 
     history.current.push(text);
