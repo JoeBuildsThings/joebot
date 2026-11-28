@@ -1,7 +1,7 @@
 import {platformName} from './platform.js';
 import {setLastUserText} from './tools/exactquery.js';
 import dotenv from 'dotenv';
-dotenv.config();
+dotenv.config({quiet: true});
 
 import express from 'express';
 import path from 'path';
@@ -32,7 +32,18 @@ const app = express();
 const PORT = 8765;
 const HOST = '127.0.0.1';
 
-app.use(express.json({limit: '10mb'}));
+// Only answer requests addressed to this machine by name. A web page using
+// DNS rebinding would arrive with its own Host header and is refused.
+const ALLOWED_HOSTS = new Set([`${HOST}:${PORT}`, `localhost:${PORT}`]);
+
+app.use((req, res, next) => {
+  if (!ALLOWED_HOSTS.has(String(req.headers.host || '').toLowerCase())) {
+    return res.status(403).json({error: 'Host not allowed'});
+  }
+  next();
+});
+
+app.use(express.json({limit: '1mb'}));
 app.use(express.static(path.join(__dirname, '../public')));
 
 app.get('/api/status', (req, res) => {
