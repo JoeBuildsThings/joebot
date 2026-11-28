@@ -2,6 +2,7 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Box, Static, useApp, useInput, render} from 'ink';
 import {listSkills} from '../../server/ai/skills.js';
 import {listSessions, loadSession, saveSession, newSessionId, ago} from '../sessions.js';
+import {sessionKey, decisionsFor} from '../approvals.js';
 
 import {
   COMMANDS,
@@ -18,24 +19,6 @@ import {
 } from './components.jsx';
 
 const WELCOME = {id: 'welcome', welcome: true};
-const DECISIONS = ['once', 'session', 'deny'];
-
-function sessionKey(request) {
-  if (request.tool === 'save_skill') {
-    return null;
-  }
-  const args = argsOf(request);
-  if (request.tool === 'run_command') {
-    const words = String(args.command || '')
-      .trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .join(' ');
-    return words ? `run_command:${words}` : null;
-  }
-  return request.tool || null;
-}
-
 function sameCall(a, b) {
   return a.tool === b.tool && JSON.stringify(a.arguments || {}) === JSON.stringify(b.arguments || {});
 }
@@ -147,7 +130,7 @@ function App() {
               resolver.current = {resolve, key};
               setChoice(0);
               setShowDetail(false);
-              setApproval(request);
+              setApproval({...request, key});
             });
           }
         });
@@ -233,20 +216,23 @@ function App() {
     pending.resolve(decision !== 'deny');
   }
 
+  const decisions = decisionsFor(approval?.key);
+
   useInput(
     (ch, key) => {
       const c = ch.toLowerCase();
+      const count = decisions.length;
       if (key.upArrow) {
-        setChoice(value => (value + 2) % 3);
+        setChoice(value => (value + count - 1) % count);
       } else if (key.downArrow || key.tab) {
-        setChoice(value => (value + 1) % 3);
+        setChoice(value => (value + 1) % count);
       } else if (key.return) {
-        answer(DECISIONS[choice]);
+        answer(decisions[choice]);
       } else if (c === 'y' || c === '1') {
         answer('once');
-      } else if (c === 'a' || c === '2') {
+      } else if ((c === 'a' || c === '2') && decisions.includes('session')) {
         answer('session');
-      } else if (c === 'n' || c === '3' || key.escape) {
+      } else if (c === 'n' || c === String(count) || key.escape) {
         answer('deny');
       } else if (c === 'd') {
         setShowDetail(value => !value);
@@ -578,7 +564,7 @@ function App() {
       {live ? <Live item={live} paused={Boolean(approval)} text={stream} /> : null}
 
       {approval ? (
-        <ApprovalCard approval={approval} choice={choice} showDetail={showDetail} />
+        <ApprovalCard approval={approval} decisions={decisions} choice={choice} showDetail={showDetail} />
       ) : null}
 
       <Rule />
