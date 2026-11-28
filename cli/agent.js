@@ -180,7 +180,10 @@ class Agent {
           await this.onTool({phase: 'requested', tool: name, arguments: args});
         }
 
-        if (tool.requiresApproval) {
+        const needsApproval =
+          typeof tool.requiresApproval === 'function' ? tool.requiresApproval(args) : tool.requiresApproval;
+
+        if (needsApproval) {
           let approved = false;
 
           if (this.approveTool) {
