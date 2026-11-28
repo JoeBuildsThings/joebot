@@ -16,7 +16,24 @@ function getPuter() {
   return puterInstance;
 }
 
-export async function generate({model, messages, tools, toolChoice, onText}) {
+// The Puter SDK takes no abort signal, so a cancel or timeout rejects the
+// wait instead and the late result is ignored.
+function untilAborted(promise, signal) {
+  if (!signal) {
+    return promise;
+  }
+  return Promise.race([
+    promise,
+    new Promise((resolve, reject) => {
+      if (signal.aborted) {
+        reject(signal.reason);
+      }
+      signal.addEventListener('abort', () => reject(signal.reason), {once: true});
+    })
+  ]);
+}
+
+export async function generate({model, messages, tools, toolChoice, onText, signal}) {
   const puter = getPuter();
 
   const options = {};
@@ -31,7 +48,7 @@ export async function generate({model, messages, tools, toolChoice, onText}) {
   }
 
   if (!onText) {
-    const response = await puter.ai.chat(messages, options);
+    const response = await untilAborted(puter.ai.chat(messages, options), signal);
     const message = response?.message || {};
 
     return {
@@ -43,12 +60,16 @@ export async function generate({model, messages, tools, toolChoice, onText}) {
 
   options.stream = true;
 
-  const stream = await puter.ai.chat(messages, options);
+  const stream = await untilAborted(puter.ai.chat(messages, options), signal);
 
   let reply = '';
   const toolCalls = [];
 
   for await (const part of stream) {
+    if (signal?.aborted) {
+      throw signal.reason;
+    }
+
     if (part?.type === 'text' && part.text) {
       reply += part.text;
       onText(part.text);

@@ -16,6 +16,7 @@ export async function searchWeb(modelQuery) {
   const response = await fetch('https://api.tavily.com/search', {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
+    signal: AbortSignal.timeout(20000),
     body: JSON.stringify({
       api_key: apiKey,
       query: query.trim(),

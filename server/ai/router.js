@@ -12,6 +12,14 @@ import * as openrouter from './providers/openrouter.js';
 
 const providers = {gemini, groq, openrouter, puter};
 
+const TIMEOUT_MS = Number(process.env.JOEBOT_TIMEOUT_MS) || 90000;
+
+function abortError() {
+  const error = new Error('Request cancelled.');
+  error.name = 'AbortError';
+  return error;
+}
+
 function buildMemoryBlock() {
   const memories = profileMemory.getMemories();
 
@@ -51,7 +59,8 @@ export async function generate({
   tools = [],
   toolChoice = 'auto',
   onText = null,
-  onReset = null
+  onReset = null,
+  signal = null
 }) {
   const systemPrompt = buildSystemPrompt(systemAddition);
   const fixedTokens = estimateTokens(systemPrompt) + estimateTokens(JSON.stringify(tools || []));
@@ -77,6 +86,13 @@ export async function generate({
         }
       : undefined;
 
+    if (signal?.aborted) {
+      throw abortError();
+    }
+
+    const timeout = AbortSignal.timeout(candidate.timeoutMs || TIMEOUT_MS);
+    const callSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+
     try {
       if (debug) {
         console.log(`[JOEBOT DEBUG] Trying ${candidate.provider}/${candidate.model}`);
@@ -87,7 +103,8 @@ export async function generate({
         messages: finalMessages,
         tools,
         toolChoice,
-        onText: wrapped
+        onText: wrapped,
+        signal: callSignal
       });
 
       assertValidProviderResult(result, candidate.provider);
@@ -100,7 +117,14 @@ export async function generate({
         model: candidate.model
       };
     } catch (error) {
-      failures.push(`${candidate.provider}: ${String(error.message)}`);
+      if (signal?.aborted) {
+        throw abortError();
+      }
+
+      const message = timeout.aborted
+        ? `timed out after ${Math.round((candidate.timeoutMs || TIMEOUT_MS) / 1000)}s`
+        : String(error.message);
+      failures.push(`${candidate.provider}: ${message}`);
 
       if (debug) {
         console.log(`[JOEBOT DEBUG] ${candidate.provider}/${candidate.model} failed: ${error.message}`);
