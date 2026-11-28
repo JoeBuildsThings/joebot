@@ -14,6 +14,7 @@ export function newSessionId() {
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}_${Math.random().toString(36).slice(2, 5)}`;
 }
 
+// Returns null on success or the error message, so the UI can say so.
 export function saveSession(session) {
   try {
     fs.mkdirSync(DIR, {recursive: true});
@@ -21,7 +22,10 @@ export function saveSession(session) {
     const temp = file + '.tmp';
     fs.writeFileSync(temp, JSON.stringify({...session, updated: Date.now()}));
     fs.renameSync(temp, file);
-  } catch {}
+    return null;
+  } catch (error) {
+    return error.message;
+  }
 }
 
 function cliSessions() {

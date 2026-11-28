@@ -197,7 +197,7 @@ function App() {
     if (!target || !real.length) {
       return;
     }
-    saveSession({
+    const problem = saveSession({
       id: sessionRef.current.id,
       created: sessionRef.current.created,
       title: String(real[0].input).replace(/\s+/g, ' ').slice(0, 48),
@@ -205,6 +205,9 @@ function App() {
       messages: target.messages,
       items: real.map(compactItem)
     });
+    if (problem) {
+      flash(`Chat not saved: ${problem}`);
+    }
   }
 
   function answer(decision) {
