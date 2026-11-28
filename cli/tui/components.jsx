@@ -31,11 +31,13 @@ export const COMMANDS = [
   ['/exit', 'Quit']
 ];
 
-export const APPROVAL_OPTIONS = [
-  'Yes, once',
-  'Yes, and do not ask again this session',
-  'No'
-];
+export const APPROVAL_LABELS = {
+  once: 'Yes, once',
+  session: 'Yes, and do not ask again this session',
+  deny: 'No'
+};
+
+const SHORT_LABELS = {once: 'once', session: 'session', deny: 'no'};
 
 function width() {
   return process.stdout.columns || 40;
@@ -394,12 +396,12 @@ function detailOf(tool, args) {
   return text.slice(0, 500);
 }
 
-export function ApprovalCard({approval, choice, showDetail}) {
+export function ApprovalCard({approval, decisions, choice, showDetail}) {
   const args = argsOf(approval);
   const risky = approval.tool === 'run_command';
   const screen = process.stdout.rows || 24;
   if (screen < 22) {
-    const labels = ['1 once', '2 session', '3 no'];
+    const labels = decisions.map((decision, i) => `${i + 1} ${SHORT_LABELS[decision]}`);
     return (
       <Box
         flexDirection="column"
@@ -418,7 +420,7 @@ export function ApprovalCard({approval, choice, showDetail}) {
           {labels.map((label, i) => (
             <Text key={i} color={i === choice ? ACCENT : undefined} bold={i === choice}>
               {label}
-              {i < 2 ? '   ' : ''}
+              {i < labels.length - 1 ? '   ' : ''}
             </Text>
           ))}
         </Text>
@@ -439,14 +441,14 @@ export function ApprovalCard({approval, choice, showDetail}) {
       </Text>
       <Text>{toolLabel(approval.tool, args)}</Text>
       {open ? <Text dimColor>{detailOf(approval.tool, args)}</Text> : null}
-      {APPROVAL_OPTIONS.map((label, i) => (
-        <Text key={i} color={i === choice ? ACCENT : undefined}>
+      {decisions.map((decision, i) => (
+        <Text key={decision} color={i === choice ? ACCENT : undefined}>
           {i === choice ? '❯ ' : '  '}
-          {i + 1}. {label}
+          {i + 1}. {APPROVAL_LABELS[decision]}
         </Text>
       ))}
       <Text dimColor>
-        enter select · y once · a session · n deny{risky ? ' · d details' : ''}
+        enter select · y once{decisions.includes('session') ? ' · a session' : ''} · n deny{risky ? ' · d details' : ''}
       </Text>
     </Box>
   );
