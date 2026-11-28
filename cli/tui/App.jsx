@@ -34,6 +34,8 @@ function App() {
   const [editor, setEditor] = useState({text: '', cursor: 0});
   const [selected, setSelected] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [notice, setNotice] = useState('');
+  const quitArmed = useRef(0);
   const [stream, setStream] = useState('');
   const [approval, setApproval] = useState(null);
   const [choice, setChoice] = useState(0);
@@ -232,6 +234,9 @@ function App() {
         answer('once');
       } else if ((c === 'a' || c === '2') && decisions.includes('session')) {
         answer('session');
+      } else if (key.ctrl && c === 'c') {
+        answer('deny');
+        interrupt();
       } else if (c === 'n' || c === String(count) || key.escape) {
         answer('deny');
       } else if (c === 'd') {
@@ -240,6 +245,30 @@ function App() {
     },
     {isActive: Boolean(approval)}
   );
+
+  // Ctrl+C cancels a running request first. When idle, the first press
+  // clears the input or arms quit, and a second press within 2s exits.
+  function handleCtrlC() {
+    if (Date.now() - quitArmed.current < 2000) {
+      interrupt();
+      exit();
+      return;
+    }
+    if (busyRef.current) {
+      interrupt();
+      quitArmed.current = Date.now();
+      flash('Stopping. Press Ctrl+C again to quit.');
+      return;
+    }
+    quitArmed.current = Date.now();
+    setEditor({text: '', cursor: 0});
+    flash('Press Ctrl+C again to quit.');
+  }
+
+  function flash(text) {
+    setNotice(text);
+    setTimeout(() => setNotice(current => (current === text ? '' : current)), 2000);
+  }
 
   function interrupt() {
     interrupted.current = true;
@@ -253,7 +282,7 @@ function App() {
     (ch, key) => {
       if (key.ctrl) {
         if (ch === 'c') {
-          exit();
+          handleCtrlC();
         } else if (ch === 'u') {
           setEditor({text: '', cursor: 0});
         } else if (ch === 'a') {
@@ -624,9 +653,45 @@ function App() {
         model={meta.model}
         context={agent?.getContextSize?.() || 0}
         approval={Boolean(approval)}
+        notice={notice}
       />
     </Box>
   );
 }
 
-render(<App />);
+const app = render(<App />, {exitOnCtrlC: false});
+
+// Leave the terminal usable however JOEBOT ends: cooked mode, cursor shown.
+function restoreTerminal() {
+  try {
+    if (process.stdin.isTTY) {
+      process.stdin.setRawMode(false);
+    }
+  } catch {}
+  process.stdout.write('\x1b[?25h');
+}
+
+function crash(error) {
+  try {
+    app.unmount();
+  } catch {}
+  restoreTerminal();
+  console.error('JOEBOT crashed:', error?.stack || error);
+  process.exit(1);
+}
+
+process.on('uncaughtException', crash);
+process.on('unhandledRejection', crash);
+
+for (const signal of ['SIGTERM', 'SIGHUP']) {
+  process.on(signal, () => {
+    app.unmount();
+    restoreTerminal();
+    process.exit(0);
+  });
+}
+
+app.waitUntilExit().then(() => {
+  restoreTerminal();
+  process.exit(0);
+});

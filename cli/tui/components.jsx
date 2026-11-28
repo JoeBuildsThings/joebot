@@ -519,14 +519,16 @@ export function Rule() {
   return <Text dimColor>{'─'.repeat(Math.max(10, width() - 1))}</Text>;
 }
 
-export function Footer({provider, model, context, approval}) {
+export function Footer({provider, model, context, approval, notice}) {
   const status = [provider, model, context ? `${context} msgs` : null]
     .filter(Boolean)
     .join(' · ');
   return (
     <Box flexDirection="column">
       <Text dimColor>
-        {approval
+        {notice
+          ? notice
+          : approval
           ? 'enter to select · esc to deny'
           : '/ commands · esc stop · ctrl+c quit'}
       </Text>
