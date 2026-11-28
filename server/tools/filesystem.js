@@ -1,4 +1,4 @@
-import {promises as fs} from 'fs';
+import {promises as fs, constants} from 'fs';
 import path from 'path';
 import os from 'os';
 
@@ -44,6 +44,10 @@ async function realpathLoose(target) {
       const real = await fs.realpath(current);
       return path.join(real, ...rest);
     } catch {
+      const stat = await fs.lstat(current).catch(() => null);
+      if (stat?.isSymbolicLink()) {
+        throw new Error('That path goes through a broken symlink, which is not allowed.');
+      }
       const parent = path.dirname(current);
       if (parent === current) {
         return target;
@@ -103,7 +107,16 @@ export async function readFile(inputPath, startLine = 1, endLine) {
 export async function writeFile(inputPath, content) {
   const target = await resolveSafePath(inputPath);
   await fs.mkdir(path.dirname(target), {recursive: true});
-  await fs.writeFile(target, content, 'utf8');
+  // O_NOFOLLOW refuses a symlink swapped in after the check above.
+  const flags = constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW || 0);
+  const handle = await fs.open(target, flags, 0o644).catch(error => {
+    throw error.code === 'ELOOP' ? new Error('Refusing to write through a symlink.') : error;
+  });
+  try {
+    await handle.writeFile(content, 'utf8');
+  } finally {
+    await handle.close();
+  }
   return {path: inputPath, bytesWritten: Buffer.byteLength(content, 'utf8')};
 }
 
