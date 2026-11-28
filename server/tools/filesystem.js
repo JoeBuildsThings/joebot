@@ -113,11 +113,14 @@ export async function readFile(inputPath, startLine = 1, endLine) {
     .slice(from, to + 1)
     .map((line, i) => (from + i) + ': ' + line)
     .join('\n');
-  const more =
+  // Say up front whether this is the whole file: a note only at the end was
+  // skimmed past and files were summarized from their first page.
+  const header =
     to < total
-      ? '\n[Showing lines ' + from + ' to ' + to + ' of ' + total + '. Call read_file again with start_line ' + (to + 1) + ' for more.]'
-      : '';
-  return {path: inputPath, content: body + more, totalLines: total};
+      ? `[Lines ${from} to ${to} of ${total}. More lines remain: call read_file with start_line ${to + 1} before summarizing the whole file.]\n`
+      : `[Lines ${from} to ${to} of ${total}, the end of the file.]\n`;
+  const more = to < total ? `\n[More lines remain from ${to + 1}.]` : '';
+  return {path: inputPath, content: header + body + more, totalLines: total, complete: to >= total};
 }
 
 export async function writeFile(inputPath, content) {
