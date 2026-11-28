@@ -117,6 +117,17 @@ Severity: critical, high, medium, low. Status is open unless noted.
 | DF8 | Dogfood task b | Asked to write and run a file, the model replied "Shall I create broken.js?" instead of acting, doubling the approval the card already gives. | Dev rules now say to call the tool in the same reply, since the card is the confirmation. Rerun twice: write, run, exit 1, fix, exit 0. | fixed |
 | DF9 | Dogfood task b | A failing command showed a bare "exit 1": the summary read stdout, and the error was on stderr. | Show the error line from stderr when a command fails. | fixed || fixed |
 | DF10 | Dogfood task a rerun | The dash cleaner ate the separator after inline code ("getToolDefinitions()OpenAI"), because its line start rule anchored at each code split fragment; markdown table separator rows drew lines of dashes; and the cleaner's own source held raw dash characters. | Anchor only at real line starts, skip table separator rows when rendering, write dash characters as escapes. | fixed |
+| DF11 | Dogfood task d at 40 columns | Ink keeps a leading space on some wrapped reply lines, so a continuation can sit one column off. | Cosmetic. Would need custom wrapping for all reply text. | open, low |
 | DF3 | Live P3 check | openai/gpt-oss-120b:free was withdrawn; earlier test turns that failed over to OpenRouter ran on the paid model and cost about 0.4 cents. | Free default plus a guard refusing ids without :free. | fixed |
 
-Phase 4 tasks a to e pending.
+### Dogfood runs
+
+Driven through the real launcher (bin/joebot.js) in a pseudo terminal with live Groq, OpenRouter and Tavily keys; the driver presses y on approval cards and waits for JOEBOT to go idle. Gemini was not run live (its key header cannot be injected here); its fixes are verified offline.
+
+| Task | Width | Result | Notes |
+|---|---|---|---|
+| a. Explain server/tools/index.js | 120 | pass after DF7 | First run summarized only the first 150 lines. After DF7 it paged twice and listed all 11 tools correctly. |
+| b. Write a Node script in /tmp/joebot_dogfood, run it, fix its error | 100 | pass after DF8 | First run asked "shall I" instead of acting. After DF8, twice: write, run, exit 1, fix, exit 0, prints Total: 5. 4 approvals each. |
+| c. List a 3000 file folder, then 10 more turns | 100 | pass | 11 of 11 turns answered, history stayed near 2k tokens, no Request too large, turn 10 recalled the first question. Groq rate limits failed over to OpenRouter as designed. |
+| d. Plain conversation, no code | 40 | pass | 4 turns, no tools, no code, dry tone, "Good luck, sir." |
+| e. Reopen that chat with /resume | 40 | pass | New process, /chats then /resume 1 restored the chat; "what exam advice did you give me" answered from the restored history. |
