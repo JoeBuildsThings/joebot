@@ -57,6 +57,7 @@ function App() {
   const busyRef = useRef(false);
   const interrupted = useRef(false);
   const agentRef = useRef(null);
+  const dirty = useRef(false);
 
   const matches = useMemo(
     () =>
@@ -215,6 +216,14 @@ function App() {
       flash(`Chat not saved: ${problem}`);
     }
   }
+
+  // Save after a finished turn lands in items, outside any state updater.
+  useEffect(() => {
+    if (dirty.current) {
+      dirty.current = false;
+      persist(items);
+    }
+  }, [items]);
 
   function answer(decision) {
     const pending = resolver.current;
@@ -640,11 +649,8 @@ function App() {
     } catch (error) {
       reply = `Agent error: ${error.message}`;
     } finally {
-      setItems(previous => {
-        const next = [...previous, {id, input: text, events: events.current, reply}];
-        persist(next);
-        return next;
-      });
+      dirty.current = true;
+      setItems(previous => [...previous, {id, input: text, events: events.current, reply}]);
       busyRef.current = false;
       bufRef.current = '';
       setStream('');
