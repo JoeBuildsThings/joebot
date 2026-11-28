@@ -1,6 +1,6 @@
 import {promises as fs} from 'fs';
 import path from 'path';
-import {resolveSafePath} from './filesystem.js';
+import {resolveSafePath, readTextFile} from './filesystem.js';
 
 import {projectRoot} from '../platform.js';
 
@@ -32,7 +32,7 @@ async function walk(directory, query, results) {
     }
 
     try {
-      const content = await fs.readFile(fullPath, 'utf8');
+      const content = await readTextFile(fullPath, 1024 * 1024);
       const lines = content.split('\n');
 
       lines.forEach((line, index) => {

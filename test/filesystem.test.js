@@ -41,3 +41,10 @@ test('every dotenv variant is blocked, similar names are not', async () => {
   const ok = await readFile('test/tmp_fs/notes.env.md');
   assert.match(ok.content, /fine/);
 });
+
+test('huge and binary files are refused instead of loaded', async () => {
+  fs.writeFileSync(path.join(here, 'big.log'), Buffer.alloc(3 * 1024 * 1024, 97));
+  fs.writeFileSync(path.join(here, 'pic.bin'), Buffer.from([1, 2, 0, 3]));
+  await assert.rejects(readFile('test/tmp_fs/big.log'), /over the 2 MB text limit/);
+  await assert.rejects(readFile('test/tmp_fs/pic.bin'), /binary/);
+});
