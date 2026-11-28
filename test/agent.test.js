@@ -7,6 +7,10 @@ delete process.env.PUTER_AUTH_TOKEN;
 
 const {default: Agent} = await import('../cli/agent.js');
 const keepAlive = setInterval(() => {}, 1000);
+
+function respond(payload) {
+  return {ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload)};
+}
 test.after(() => clearInterval(keepAlive));
 
 test('abort cancels the model request in flight and the turn ends as stopped', async () => {
@@ -27,13 +31,9 @@ test('abort cancels the model request in flight and the turn ends as stopped', a
 
 test('abort kills a running shell command', async () => {
   let step = 0;
-  globalThis.fetch = async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({choices: [{message: step++ === 0
+  globalThis.fetch = async () => respond({choices: [{message: step++ === 0
       ? {content: '', tool_calls: [{id: 'c1', type: 'function', function: {name: 'run_command', arguments: '{"command":"sleep 20"}'}}]}
-      : {content: 'after'}}]})
-  });
+      : {content: 'after'}}]});
   const agent = new Agent({approveTool: async () => true});
   const started = Date.now();
   setTimeout(() => agent.abort(), 300);
@@ -44,13 +44,9 @@ test('abort kills a running shell command', async () => {
 
 test('invalid JSON tool arguments are reported to the model and nothing runs', async () => {
   let step = 0;
-  globalThis.fetch = async () => ({
-    ok: true,
-    status: 200,
-    json: async () => ({choices: [{message: step++ === 0
+  globalThis.fetch = async () => respond({choices: [{message: step++ === 0
       ? {content: '', tool_calls: [{id: 'c1', type: 'function', function: {name: 'write_file', arguments: '{"path": "x.txt", "content": '}}]}
-      : {content: 'fixed'}}]})
-  });
+      : {content: 'fixed'}}]});
   let approvals = 0;
   const agent = new Agent({approveTool: async () => { approvals++; return true; }});
   const result = await agent.ask('write it');

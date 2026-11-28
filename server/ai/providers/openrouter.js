@@ -34,10 +34,15 @@ export async function generate({messages, model, tools, toolChoice, signal}) {
     }
   );
 
-  const data = await response.json();
+  const text = await response.text();
+  let data = null;
+  try {
+    data = JSON.parse(text);
+  } catch {}
 
-  if (!response.ok) {
-    const error = new Error(data?.error?.message || 'OpenRouter request failed');
+  if (!response.ok || !data) {
+    const detail = data?.error?.message || text.replace(/\s+/g, ' ').slice(0, 200);
+    const error = new Error(`OpenRouter request failed with status ${response.status}: ${detail}`);
     error.status = response.status;
     throw error;
   }
