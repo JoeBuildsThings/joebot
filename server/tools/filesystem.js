@@ -75,7 +75,9 @@ export async function resolveSafePath(inputPath) {
   }
 
   const segments = resolved.split(path.sep);
-  const hitsBlocked = segments.some(segment => BLOCKED_NAMES.includes(segment));
+  const hitsBlocked = segments.some(
+    segment => BLOCKED_NAMES.includes(segment) || /^\.env(\..+)?$/i.test(segment)
+  );
 
   if (hitsBlocked) {
     throw new Error('That path is blocked for safety reasons.');
