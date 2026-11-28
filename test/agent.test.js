@@ -1,0 +1,43 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+
+process.env.GROQ_API_KEY = 'test';
+process.env.OPENROUTER_API_KEY = 'test';
+delete process.env.PUTER_AUTH_TOKEN;
+
+const {default: Agent} = await import('../cli/agent.js');
+const keepAlive = setInterval(() => {}, 1000);
+test.after(() => clearInterval(keepAlive));
+
+test('abort cancels the model request in flight and the turn ends as stopped', async () => {
+  let calls = 0;
+  globalThis.fetch = (url, options) => {
+    calls++;
+    return new Promise((resolve, reject) => options.signal.addEventListener('abort', () => reject(options.signal.reason)));
+  };
+  const agent = new Agent();
+  const started = Date.now();
+  setTimeout(() => agent.abort(), 100);
+  const result = await agent.ask('hello');
+  assert.equal(result.stopped, true);
+  assert.equal(calls, 1);
+  assert.ok(Date.now() - started < 2000);
+  assert.equal(agent.messages.at(-1).content, 'Stopped.');
+});
+
+test('abort kills a running shell command', async () => {
+  let step = 0;
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({choices: [{message: step++ === 0
+      ? {content: '', tool_calls: [{id: 'c1', type: 'function', function: {name: 'run_command', arguments: '{"command":"sleep 20"}'}}]}
+      : {content: 'after'}}]})
+  });
+  const agent = new Agent({approveTool: async () => true});
+  const started = Date.now();
+  setTimeout(() => agent.abort(), 300);
+  const result = await agent.ask('run it');
+  assert.equal(result.stopped, true);
+  assert.ok(Date.now() - started < 5000, `took ${Date.now() - started}ms`);
+});

@@ -70,7 +70,7 @@ function touchesOutsideProject(command) {
   return OUTSIDE_PROJECT_PATTERNS.some(pattern => pattern.test(command));
 }
 
-export function runCommand(command) {
+export function runCommand(command, signal) {
   return new Promise((resolve, reject) => {
     if (typeof command !== 'string' || !command.trim()) {
       reject(new Error('Command is required'));
@@ -102,6 +102,7 @@ export function runCommand(command) {
       {
         cwd: projectRoot,
         env: childEnv(),
+        ...(signal ? {signal} : {}),
         windowsVerbatimArguments: isWindows,
         timeout: TIMEOUT_MS,
         maxBuffer: MAX_OUTPUT_CHARS * 4
@@ -114,6 +115,11 @@ export function runCommand(command) {
             String(stdout || '').length > MAX_OUTPUT_CHARS ||
             String(stderr || '').length > MAX_OUTPUT_CHARS
         };
+
+        if (error && error.name === 'AbortError') {
+          reject(new Error('Command stopped by the user.'));
+          return;
+        }
 
         if (error && error.killed) {
           reject(new Error(`Command timed out after ${TIMEOUT_MS}ms`));

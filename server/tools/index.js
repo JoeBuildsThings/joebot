@@ -77,7 +77,7 @@ export const tools = {
       required: ['command'],
       additionalProperties: false
     },
-    execute: ({command}) => runCommand(command)
+    execute: ({command}, {signal} = {}) => runCommand(command, signal)
   },
 
   web_search: {
@@ -213,14 +213,14 @@ export function getToolDefinitions() {
   }));
 }
 
-export async function executeTool(name, args = {}) {
+export async function executeTool(name, args = {}, context = {}) {
   const tool = tools[name];
 
   if (!tool) {
     throw new Error(`Unknown tool: ${name}`);
   }
 
-  return tool.execute(args);
+  return tool.execute(args, context);
 }
 
 export function getTools() {

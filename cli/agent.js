@@ -73,6 +73,7 @@ class Agent {
 
   abort() {
     this.aborted = true;
+    this.controller?.abort();
   }
 
   finishStopped(toolCalls) {
@@ -86,6 +87,8 @@ class Agent {
     }
 
     this.aborted = false;
+    this.controller = new AbortController();
+    const signal = this.controller.signal;
     this.messages.push({role: 'user', content: input.trim()});
     setLastUserText(input.trim());
     this.trimHistory();
@@ -98,16 +101,25 @@ class Agent {
       }
 
       const stepStart = Date.now();
-      const result = await generate({
-        messages: this.messages,
-        debug: false,
-        systemAddition: AGENT_INSTRUCTIONS,
-        tools: this.toolDefinitions,
-        toolChoice: 'auto',
-        onText: this.onText,
-        onReset: this.onReset,
-        prefer: this.preferred
-      });
+      let result;
+      try {
+        result = await generate({
+          messages: this.messages,
+          debug: false,
+          systemAddition: AGENT_INSTRUCTIONS,
+          tools: this.toolDefinitions,
+          toolChoice: 'auto',
+          onText: this.onText,
+          onReset: this.onReset,
+          prefer: this.preferred,
+          signal
+        });
+      } catch (error) {
+        if (this.aborted) {
+          return this.finishStopped(toolCalls);
+        }
+        throw error;
+      }
       logTiming(`step ${step} model ${Date.now() - stepStart}ms provider ${result.provider} model ${result.model} promptChars ${JSON.stringify(this.messages).length + AGENT_INSTRUCTIONS.length + JSON.stringify(this.toolDefinitions).length} toolCalls ${(result.toolCalls || []).length}`);
 
       if (!result.toolCalls || result.toolCalls.length === 0) {
@@ -210,7 +222,7 @@ class Agent {
 
         try {
           const toolStart = Date.now();
-          toolResult = await executeTool(name, args);
+          toolResult = await executeTool(name, args, {signal});
           logTiming(`tool ${name} ${Date.now() - toolStart}ms`);
         } catch (error) {
           toolResult = {error: error.message};
@@ -236,6 +248,10 @@ class Agent {
       }
 
       this.trimHistory();
+
+      if (this.aborted) {
+        return this.finishStopped(toolCalls);
+      }
     }
 
     throw new Error(
