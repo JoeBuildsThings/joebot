@@ -54,7 +54,7 @@ async function realpathLoose(target) {
   }
 }
 
-async function resolveSafePath(inputPath) {
+export async function resolveSafePath(inputPath) {
   const expanded = inputPath.startsWith('~')
     ? path.join(HOME, inputPath.slice(1))
     : inputPath;
