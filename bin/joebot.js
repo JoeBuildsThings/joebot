@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 import {spawn} from 'child_process';
+import fs from 'fs';
 import path from 'path';
 import {fileURLToPath} from 'url';
 
@@ -13,7 +14,8 @@ const envFile = path.join(__dirname, '..', '.env');
 
 const child = spawn(
   tsx,
-  [`--env-file=${envFile}`, app],
+  // Only pass --env-file when .env exists; Node exits on a missing file.
+  [...(fs.existsSync(envFile) ? [`--env-file=${envFile}`] : []), app],
   {
     stdio: 'inherit',
     env: {...process.env, NODE_NO_WARNINGS: '1'}

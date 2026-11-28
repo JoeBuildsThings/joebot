@@ -52,7 +52,7 @@ Severity: critical, high, medium, low. Status is open unless noted.
 | C1 | server/ai/router.js:26, :55, cli/tui/components.jsx:17 | Bug c. The system prompt is built once before the fallback loop and never names the provider or model, and there is no /model command. | Build the identity line per candidate inside the loop, add /model to list and pin a provider/model at runtime. | fixed |
 | C2 | server/ai/router.js:26 | Bug d. No custom instructions file support. | Load ~/.joebot/JOEBOT.md then ./JOEBOT.md, cap size, add as a labeled block in buildSystemPrompt. | fixed |
 | U1 | cli/tui/App.jsx:268, :605 | Ctrl+C exits instantly even mid request because Ink's default exitOnCtrlC handles it first. The UI unmounts but the process lingers until the request ends. Proven: 5 s here, unbounded with P1. | render with exitOnCtrlC false; first press cancels, second exits; abort in flight fetches. | fixed |
-| L1 | bin/joebot.js:16 | `--env-file` makes Node exit when .env is missing, so a fresh clone on the laptop prints ".env: not found" and never starts. Proven. | Use `--env-file-if-exists` (Node 22.9 or later). | open |
+| L1 | bin/joebot.js:16 | `--env-file` makes Node exit when .env is missing, so a fresh clone on the laptop prints ".env: not found" and never starts. Proven. | Use `--env-file-if-exists` (Node 22.9 or later). | fixed |
 
 ### Medium
 
