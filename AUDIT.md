@@ -106,4 +106,10 @@ Severity: critical, high, medium, low. Status is open unless noted.
 
 ## Dogfood findings
 
-Pending Phase 4.
+| ID | Found in | Flaw | Fix | Status |
+|---|---|---|---|---|
+| DF1 | Live personality test during F1 | Models still write em dashes, en dashes and non breaking hyphens despite the prompt rule. | Clean final replies outside code: dashes to commas, number ranges to "to", unicode hyphens to plain. | fixed |
+| DF2 | Live bug a test during A1 | Trimming dropped the first turn silently, so the model answered "what did I ask first" wrongly. | Leave a context note listing trimmed user messages. | fixed |
+| DF3 | Live P3 check | openai/gpt-oss-120b:free was withdrawn; earlier test turns that failed over to OpenRouter ran on the paid model and cost about 0.4 cents. | Free default plus a guard refusing ids without :free. | fixed |
+
+Phase 4 tasks a to e pending.
