@@ -7,7 +7,7 @@ export default {
     {provider: 'groq', model: 'openai/gpt-oss-120b', inputTokens: 6000},
     {
       provider: 'openrouter',
-      model: process.env.OPENROUTER_MODEL || 'openai/gpt-oss-120b',
+      model: process.env.OPENROUTER_MODEL || 'nvidia/nemotron-3-ultra-550b-a55b:free',
       inputTokens: 60000
     },
     {provider: 'gemini', model: 'gemini-3.6-flash', inputTokens: 60000}
