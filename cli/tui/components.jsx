@@ -1,14 +1,15 @@
 import React, {useEffect, useState} from 'react';
 import {Box, Text} from 'ink';
 import {platformName} from '../../server/platform.js';
+import {g, ascii} from './glyphs.js';
 
 export const ACCENT = '#4D9DFF';
 export const CYAN = '#2EE6E6';
 export const NAME = 'JOEBOT';
 const BAND = '#262626';
-const FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+const FRAMES = g.frames;
 
-const LOGO = [
+const LOGO = ascii ? ['J O E B O T'] : [
   ' ━┓ ┏━┓ ┏━━ ┏┓  ┏━┓ ━┳━',
   '  ┃ ┃ ┃ ┣━  ┣┻┓ ┃ ┃  ┃ ',
   '┗━┛ ┗━┛ ┗━━ ┗━┛ ┗━┛  ┃ '
@@ -46,7 +47,7 @@ function width() {
 
 function clip(value, max) {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim();
-  return text.length > max ? text.slice(0, max) + '…' : text;
+  return text.length > max ? text.slice(0, max) + g.ellipsis : text;
 }
 
 export function argsOf(request) {
@@ -85,7 +86,7 @@ export function Welcome() {
   return (
     <Box flexDirection="column" marginBottom={1}>
       <Box
-        borderStyle="round"
+        borderStyle={g.border}
         borderColor={ACCENT}
         paddingX={2}
         flexDirection="column"
@@ -100,7 +101,7 @@ export function Welcome() {
         <Text dimColor>{'Your personal AI for ' + platformName}</Text>
         <Text dimColor>{process.cwd()}</Text>
       </Box>
-      <Text dimColor>/ for commands · esc to stop · ctrl+c to quit</Text>
+      <Text dimColor>{`/ for commands ${g.sep} esc to stop ${g.sep} ctrl+c to quit`}</Text>
     </Box>
   );
 }
@@ -164,7 +165,7 @@ function summarize(event) {
       const line = text.trim().split('\n')[0] || '';
       return [code !== undefined ? `exit ${code}` : 'Done', clip(line, 50)]
         .filter(Boolean)
-        .join(' · ');
+        .join(` ${g.sep} `);
     }
     case 'use_skill':
       return 'Skill loaded';
@@ -204,7 +205,7 @@ function ToolLine({event}) {
   if (event.phase === 'note') {
     return (
       <Box>
-        <Text color={ACCENT}>● </Text>
+        <Text color={ACCENT}>{g.dot} </Text>
         <Text>{event.text}</Text>
       </Box>
     );
@@ -215,10 +216,10 @@ function ToolLine({event}) {
   return (
     <Box flexDirection="column">
       <Text>
-        <Text color={failed ? 'red' : ACCENT}>● </Text>
+        <Text color={failed ? 'red' : ACCENT}>{g.dot} </Text>
         <Text bold>{label}</Text>
       </Text>
-      <Text dimColor>{'  ⎿  ' + clip(detail, width() - 8)}</Text>
+      <Text dimColor>{`  ${g.elbow}  ` + clip(detail, width() - 8)}</Text>
     </Box>
   );
 }
@@ -269,7 +270,7 @@ function Reply({text}) {
           <Box
             key={i}
             flexDirection="column"
-            borderStyle="round"
+            borderStyle={g.border}
             borderColor="gray"
             paddingX={1}
           >
@@ -301,7 +302,7 @@ export function Message({item}) {
       ))}
       {item.reply ? (
         <Box>
-          <Text color={ACCENT}>● </Text>
+          <Text color={ACCENT}>{g.dot} </Text>
           <Reply text={item.reply} />
         </Box>
       ) : null}
@@ -370,7 +371,7 @@ export function Live({item, paused, text}) {
   const shown = events.slice(Math.max(0, events.length - showTools));
   return (
     <Box flexDirection="column" marginBottom={1}>
-      <Text dimColor>{'❯ ' + clip(item.input, w)}</Text>
+      <Text dimColor>{`${g.prompt} ` + clip(item.input, w)}</Text>
       {shown.map((event, i) => (
         <ToolLine key={i} event={event} />
       ))}
@@ -426,7 +427,7 @@ export function ApprovalCard({approval, decisions, choice, showDetail}) {
     return (
       <Box
         flexDirection="column"
-        borderStyle="round"
+        borderStyle={g.border}
         borderColor="yellow"
         paddingX={1}
         marginBottom={1}
@@ -449,7 +450,7 @@ export function ApprovalCard({approval, decisions, choice, showDetail}) {
   return (
     <Box
       flexDirection="column"
-      borderStyle="round"
+      borderStyle={g.border}
       borderColor="yellow"
       paddingX={1}
       marginBottom={1}
@@ -461,12 +462,12 @@ export function ApprovalCard({approval, decisions, choice, showDetail}) {
       <ApprovalBody approval={approval} showDetail={showDetail} />
       {decisions.map((decision, i) => (
         <Text key={decision} color={i === choice ? ACCENT : undefined}>
-          {i === choice ? '❯ ' : '  '}
+          {i === choice ? `${g.prompt} ` : '  '}
           {i + 1}. {APPROVAL_LABELS[decision]}
         </Text>
       ))}
       <Text dimColor>
-        enter select · y once{decisions.includes('session') ? ' · a session' : ''} · n deny · d show all
+        {`enter select ${g.sep} y once${decisions.includes('session') ? ` ${g.sep} a session` : ''} ${g.sep} n deny ${g.sep} d show all`}
       </Text>
     </Box>
   );
@@ -498,7 +499,7 @@ export function Prompt({text, cursor, active, placeholder}) {
   const after = text.slice(cursor + 1);
   return (
     <Box>
-      <Text color={ACCENT} bold>❯ </Text>
+      <Text color={ACCENT} bold>{g.prompt} </Text>
       {text.length === 0 ? (
         <Text>
           <Text inverse={active}> </Text>
@@ -516,21 +517,21 @@ export function Prompt({text, cursor, active, placeholder}) {
 }
 
 export function Rule() {
-  return <Text dimColor>{'─'.repeat(Math.max(10, width() - 1))}</Text>;
+  return <Text dimColor>{g.rule.repeat(Math.max(10, width() - 1))}</Text>;
 }
 
 export function Footer({provider, model, context, approval, notice}) {
   const status = [provider, model, context ? `${context} msgs` : null]
     .filter(Boolean)
-    .join(' · ');
+    .join(` ${g.sep} `);
   return (
     <Box flexDirection="column">
       <Text dimColor>
         {notice
           ? notice
           : approval
-          ? 'enter to select · esc to deny'
-          : '/ commands · esc stop · ctrl+c quit'}
+          ? `enter to select ${g.sep} esc to deny`
+          : `/ commands ${g.sep} esc stop ${g.sep} ctrl+c quit`}
       </Text>
       {status ? <Text dimColor>{status}</Text> : null}
     </Box>

@@ -14,6 +14,18 @@ export const platformName = isTermux
       : 'Linux';
 export const shellName = isWindows ? 'cmd.exe' : 'sh';
 
+// Terminal capabilities, detected once. Box drawing and braille need a UTF-8
+// locale and a terminal font that has them; the Linux console and dumb
+// terminals get plain ASCII. JOEBOT_ASCII=1 forces ASCII anywhere.
+const term = String(process.env.TERM || '');
+const locale = process.env.LC_ALL || process.env.LC_CTYPE || process.env.LANG || '';
+export const dumbTerminal = term === 'dumb';
+export const asciiOnly =
+  Boolean(process.env.JOEBOT_ASCII) ||
+  dumbTerminal ||
+  term === 'linux' ||
+  (!isTermux && !isWindows && process.platform !== 'darwin' && !/utf-?8/i.test(locale));
+
 export const homeDir = os.homedir();
 
 // Phone storage exists only on Termux after termux-setup-storage.

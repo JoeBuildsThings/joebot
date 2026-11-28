@@ -174,7 +174,7 @@ function App() {
     for (const [key, value] of Object.entries(args || {})) {
       out[key] =
         typeof value === 'string' && value.length > 200
-          ? value.slice(0, 200) + '…'
+          ? value.slice(0, 200) + '...'
           : value;
     }
     return out;
