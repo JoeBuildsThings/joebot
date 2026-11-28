@@ -41,3 +41,21 @@ test('abort kills a running shell command', async () => {
   assert.equal(result.stopped, true);
   assert.ok(Date.now() - started < 5000, `took ${Date.now() - started}ms`);
 });
+
+test('invalid JSON tool arguments are reported to the model and nothing runs', async () => {
+  let step = 0;
+  globalThis.fetch = async () => ({
+    ok: true,
+    status: 200,
+    json: async () => ({choices: [{message: step++ === 0
+      ? {content: '', tool_calls: [{id: 'c1', type: 'function', function: {name: 'write_file', arguments: '{"path": "x.txt", "content": '}}]}
+      : {content: 'fixed'}}]})
+  });
+  let approvals = 0;
+  const agent = new Agent({approveTool: async () => { approvals++; return true; }});
+  const result = await agent.ask('write it');
+  assert.equal(result.reply, 'fixed');
+  assert.equal(approvals, 0);
+  const toolMessage = agent.messages.find(message => message.role === 'tool');
+  assert.match(toolMessage.content, /not valid JSON/);
+});

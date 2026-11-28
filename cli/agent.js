@@ -147,8 +147,16 @@ class Agent {
 
         try {
           args = JSON.parse(rawArguments);
-        } catch {
-          args = {};
+        } catch (error) {
+          this.messages.push({
+            role: 'tool',
+            tool_call_id: call.id,
+            name,
+            content: JSON.stringify({
+              error: `Arguments for ${name} were not valid JSON (${error.message}). Nothing ran. Call it again with valid JSON.`
+            })
+          });
+          continue;
         }
 
         const tool = tools[name];
