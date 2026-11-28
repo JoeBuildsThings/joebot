@@ -20,7 +20,7 @@ function stripUnsupportedSchemaKeys(node) {
   return node;
 }
 
-export async function generate({messages, model, tools, toolChoice}) {
+export async function generate({messages, model, tools, toolChoice, signal}) {
   const apiKey = process.env.GEMINI_API_KEY;
 
   if (!apiKey) {
@@ -60,7 +60,8 @@ export async function generate({messages, model, tools, toolChoice}) {
     {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      signal
     }
   );
 

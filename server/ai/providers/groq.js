@@ -7,7 +7,8 @@ export async function generate({
   maxTokens,
   tools,
   toolChoice,
-  onText
+  onText,
+  signal
 }) {
   const apiKey = process.env.GROQ_API_KEY;
 
@@ -33,7 +34,8 @@ export async function generate({
       'Content-Type': 'application/json',
       Authorization: `Bearer ${apiKey}`
     },
-    body: JSON.stringify(body)
+    body: JSON.stringify(body),
+    signal
   });
 
   if (!response.ok) {

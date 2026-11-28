@@ -1,4 +1,4 @@
-export async function generate({messages, model, tools, toolChoice}) {
+export async function generate({messages, model, tools, toolChoice, signal}) {
   const apiKey = process.env.OPENROUTER_API_KEY;
 
   if (!apiKey) {
@@ -24,7 +24,8 @@ export async function generate({messages, model, tools, toolChoice}) {
         'HTTP-Referer': 'http://127.0.0.1:8765',
         'X-Title': 'JOEBOT'
       },
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      signal
     }
   );
 
