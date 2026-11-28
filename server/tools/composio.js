@@ -1,16 +1,17 @@
-import {Composio} from '@composio/core';
-
+// The SDK costs about 130 ms and 30 MB to load, so it is imported only when
+// a Composio action is actually requested.
 const apiKey = process.env.COMPOSIO_API_KEY;
 const userId = process.env.COMPOSIO_USER_ID || 'default';
 
 let client = null;
 
-function getClient() {
+async function getClient() {
   if (!apiKey) {
     return null;
   }
 
   if (!client) {
+    const {Composio} = await import('@composio/core');
     client = new Composio({apiKey});
   }
 
@@ -18,7 +19,7 @@ function getClient() {
 }
 
 export async function searchComposioAction(request, app) {
-  const composio = getClient();
+  const composio = await getClient();
 
   if (!composio) {
     return {
@@ -67,7 +68,7 @@ export async function searchComposioAction(request, app) {
 }
 
 export async function executeComposioAction(action, args = {}) {
-  const composio = getClient();
+  const composio = await getClient();
 
   if (!composio) {
     return {
