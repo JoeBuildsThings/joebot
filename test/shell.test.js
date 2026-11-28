@@ -16,3 +16,13 @@ test('childEnv keeps ordinary variables and the ssh agent socket', () => {
   const env = childEnv({PATH: '/bin', HOME: '/h', SSH_AUTH_SOCK: '/tmp/s', GITHUB_TOKEN: 'x', TAVILY_API_KEY: 'x', DB_PASSWORD: 'x'});
   assert.deepEqual(Object.keys(env).sort(), ['HOME', 'PATH', 'SSH_AUTH_SOCK']);
 });
+
+test('blocklist stops destructive commands without blocking harmless words', async () => {
+  for (const command of ['rm -rf /', 'shutdown -h now', 'sudo reboot', 'ls; passwd', 'dd if=/dev/zero of=/dev/sda', 'cat .env']) {
+    await assert.rejects(runCommand(command), /blocked/, command);
+  }
+  for (const command of ['echo shutdown', 'echo git add dd.txt', 'echo reboot the plan']) {
+    const result = await runCommand(command);
+    assert.equal(result.success, true, command);
+  }
+});

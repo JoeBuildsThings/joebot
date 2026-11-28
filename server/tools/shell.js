@@ -11,10 +11,15 @@ function escapeRe(value) {
 const MAX_OUTPUT_CHARS = 8000;
 const TIMEOUT_MS = 30000;
 
+// A speed bump, not a sandbox: quoting can always get past a pattern. The
+// real defenses are the approval card, exact session approvals and the
+// scrubbed child environment. Command words match only in command position.
+const AT_COMMAND = '(?:^|[;&|(]\\s*|\\bsudo\\s+)';
+
 const BLOCKED_PATTERNS = [
   /rm\s+-rf\s+\//,
   /rm\s+-rf\s+~/,
-  /\bdd\b/,
+  new RegExp(AT_COMMAND + 'dd\\s[^;&|]*\\bof='),
   /mkfs/,
   /:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;/,
   /\bdel\s+\/[a-z]/i,
@@ -28,9 +33,7 @@ const BLOCKED_PATTERNS = [
   /GROQ_API_KEY/,
   /OPENROUTER_API_KEY/,
   /GEMINI_API_KEY/,
-  /shutdown/,
-  /reboot/,
-  /passwd/
+  new RegExp(AT_COMMAND + '(shutdown|reboot|poweroff|passwd)\\b')
 ];
 
 const OUTSIDE_PROJECT_PATTERNS = [
