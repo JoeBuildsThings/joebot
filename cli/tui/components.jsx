@@ -1,7 +1,17 @@
 import React, {createContext, useContext, useEffect, useState} from 'react';
 import {Box, Text} from 'ink';
 import os from 'os';
+import fs from 'fs';
 import {g, ascii} from './glyphs.js';
+import models from '../../server/config/models.js';
+
+const VERSION = (() => {
+  try {
+    return JSON.parse(fs.readFileSync(new URL('../../package.json', import.meta.url), 'utf8')).version;
+  } catch {
+    return '';
+  }
+})();
 
 export const ACCENT = '#4D9DFF';
 export const CYAN = '#2EE6E6';
@@ -25,10 +35,6 @@ export const LayoutContext = createContext(layoutFor(process.stdout.columns, pro
 export function useLayout() {
   return useContext(LayoutContext);
 }
-
-const LOGO = ascii
-  ? ['J O E B O T']
-  : [' ━┓ ┏━┓ ┏━━ ┏┓  ┏━┓ ━┳━', '  ┃ ┃ ┃ ┣━  ┣┻┓ ┃ ┃  ┃ ', '┗━┛ ┗━┛ ┗━━ ┗━┛ ┗━┛  ┃ '];
 
 export const COMMANDS = [
   ['/help', 'Commands and keys'],
@@ -118,12 +124,13 @@ export function toolLabel(tool, args, max = 50) {
   }
 }
 
-// The mascot: frame and antenna in the accent blue, face and bow tie in cyan.
+// JOEBOT's sprite in one solid colour, beside the facts that matter at
+// startup: name and version, the model it will try first, and the folder.
 function Mascot() {
   return (
     <Box flexDirection="column" flexShrink={0}>
       {g.mascot.map((line, i) => (
-        <Text key={i} color={i === 2 || i === 3 || i === 5 ? CYAN : ACCENT} bold={i === 5}>
+        <Text key={i} color={ACCENT}>
           {line}
         </Text>
       ))}
@@ -131,25 +138,37 @@ function Mascot() {
   );
 }
 
+function HeaderText({room}) {
+  const first = models.all[0];
+  return (
+    <Box flexDirection="column" width={room}>
+      <Text>
+        <Text color={CYAN} bold>
+          {NAME}
+        </Text>
+        <Text dimColor>{VERSION ? ` v${VERSION}` : ''}</Text>
+      </Text>
+      <Text dimColor>{clip(`${first.provider} ${g.sep} ${first.model}`, room)}</Text>
+      <Text dimColor>{clip(shortPath(process.cwd()), room)}</Text>
+    </Box>
+  );
+}
+
 export function Welcome() {
   const {compact, width} = useLayout();
-  const where = shortPath(process.cwd());
+  const sprite = g.mascot[0].length;
 
   if (compact) {
-    const room = Math.max(10, width - g.mascot[0].length - 2);
     return (
-      <Box marginBottom={1}>
-        <Mascot />
-        <Box flexDirection="column" marginLeft={2} width={room}>
-          <Text> </Text>
-          <Text color={CYAN} bold>
-            {NAME}
-          </Text>
-          <Text>{clip('At your service, sir.', room)}</Text>
-          <Text dimColor>{clip(where, room)}</Text>
-          <Text> </Text>
-          <Text dimColor>{clip('/help for keys', room)}</Text>
+      <Box flexDirection="column" marginBottom={1}>
+        <Box>
+          <Mascot />
+          <Box marginLeft={2}>
+            <HeaderText room={Math.max(10, width - sprite - 2)} />
+          </Box>
         </Box>
+        <Text> </Text>
+        <Text dimColor>{clip(`At your service, sir. /help for keys`, width)}</Text>
       </Box>
     );
   }
@@ -159,20 +178,11 @@ export function Welcome() {
     <Box flexDirection="column" marginBottom={1}>
       <Box borderStyle={g.border} borderColor={ACCENT} paddingX={2} width={box}>
         <Mascot />
-        <Box flexDirection="column" marginLeft={3}>
-          {LOGO.map((line, i) => (
-            <Text key={i} color={CYAN} bold>
-              {line}
-            </Text>
-          ))}
-          <Text> </Text>
-          <Text>
-            <Text bold>At your service, sir.</Text>
-          </Text>
-          <Text dimColor>{clip(where, box - g.mascot[0].length - 9)}</Text>
+        <Box marginLeft={3}>
+          <HeaderText room={box - sprite - 9} />
         </Box>
       </Box>
-      <Text dimColor>{`  / for commands ${g.sep} /help for keys ${g.sep} esc to stop`}</Text>
+      <Text dimColor>{`  At your service, sir. / for commands ${g.sep} /help for keys`}</Text>
     </Box>
   );
 }
@@ -501,11 +511,8 @@ function Working({label}) {
     return () => clearInterval(timer);
   }, []);
   const seconds = Math.floor((tick * 150) / 1000);
-  // The mascot's face blinks for one frame every three seconds.
-  const face = tick % 20 === 19 ? g.blink : g.face;
   return (
     <Text>
-      <Text color={CYAN}>{face} </Text>
       <Text color={CYAN}>{g.frames[tick % g.frames.length]} </Text>
       <Text color={ACCENT}>{label}</Text>
       <Text dimColor>{compact ? ` ${seconds}s` : ` (${seconds}s ${g.sep} esc to stop)`}</Text>
