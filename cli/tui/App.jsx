@@ -4,6 +4,7 @@ import {listSkills} from '../../server/ai/skills.js';
 import {listSessions, loadSession, saveSession, newSessionId, ago} from '../sessions.js';
 import {sessionKey, decisionsFor} from '../approvals.js';
 import {g} from './glyphs.js';
+import {platformName} from '../../server/platform.js';
 
 import {
   COMMANDS,
@@ -640,6 +641,7 @@ function App() {
         say(
           command,
           `Agent: ${agent ? 'loaded' : 'not loaded'}\n` +
+            `Platform: ${platformName}\n` +
             `Provider: ${meta.provider || 'none yet'}\n` +
             `Model: ${meta.model || 'none yet'}\n` +
             `Session approvals: ${session.current.size}`

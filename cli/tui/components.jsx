@@ -1,7 +1,6 @@
 import React, {createContext, useContext, useEffect, useState} from 'react';
 import {Box, Text} from 'ink';
 import os from 'os';
-import {platformName} from '../../server/platform.js';
 import {g, ascii} from './glyphs.js';
 
 export const ACCENT = '#4D9DFF';
@@ -119,45 +118,59 @@ export function toolLabel(tool, args, max = 50) {
   }
 }
 
+// The mascot: frame and antenna in the accent blue, face and bow tie in cyan.
+function Mascot() {
+  return (
+    <Box flexDirection="column" flexShrink={0}>
+      {g.mascot.map((line, i) => (
+        <Text key={i} color={i === 2 || i === 3 || i === 5 ? CYAN : ACCENT} bold={i === 5}>
+          {line}
+        </Text>
+      ))}
+    </Box>
+  );
+}
+
 export function Welcome() {
   const {compact, width} = useLayout();
   const where = shortPath(process.cwd());
 
   if (compact) {
+    const room = Math.max(10, width - g.mascot[0].length - 2);
     return (
-      <Box flexDirection="column" marginBottom={1}>
-        <Text>
+      <Box marginBottom={1}>
+        <Mascot />
+        <Box flexDirection="column" marginLeft={2} width={room}>
+          <Text> </Text>
           <Text color={CYAN} bold>
             {NAME}
           </Text>
-          <Text dimColor>{` ${g.sep} ${platformName}`}</Text>
-        </Text>
-        <Text dimColor>{clip(where, width)}</Text>
-        <Text dimColor>{clip(`/ commands ${g.sep} /help keys`, width)}</Text>
+          <Text>{clip('At your service, sir.', room)}</Text>
+          <Text dimColor>{clip(where, room)}</Text>
+          <Text> </Text>
+          <Text dimColor>{clip('/help for keys', room)}</Text>
+        </Box>
       </Box>
     );
   }
 
+  const box = Math.min(width, 64);
   return (
     <Box flexDirection="column" marginBottom={1}>
-      <Box
-        borderStyle={g.border}
-        borderColor={ACCENT}
-        paddingX={2}
-        flexDirection="column"
-        width={Math.min(width, 60)}
-      >
-        {LOGO.map((line, i) => (
-          <Text key={i} color={CYAN} bold>
-            {line}
+      <Box borderStyle={g.border} borderColor={ACCENT} paddingX={2} width={box}>
+        <Mascot />
+        <Box flexDirection="column" marginLeft={3}>
+          {LOGO.map((line, i) => (
+            <Text key={i} color={CYAN} bold>
+              {line}
+            </Text>
+          ))}
+          <Text> </Text>
+          <Text>
+            <Text bold>At your service, sir.</Text>
           </Text>
-        ))}
-        <Text> </Text>
-        <Text>
-          <Text bold>Welcome to {NAME}</Text>
-          <Text dimColor>, at your service.</Text>
-        </Text>
-        <Text dimColor>{clip(`${platformName} ${g.sep} ${where}`, Math.min(width, 60) - 6)}</Text>
+          <Text dimColor>{clip(where, box - g.mascot[0].length - 9)}</Text>
+        </Box>
       </Box>
       <Text dimColor>{`  / for commands ${g.sep} /help for keys ${g.sep} esc to stop`}</Text>
     </Box>
@@ -319,8 +332,25 @@ export function wrapInline(text, width) {
   const rows = [];
   let row = '';
   let length = 0;
-  for (const token of String(text).match(TOKEN) || []) {
-    const size = visibleLength(token);
+  for (let token of String(text).match(TOKEN) || []) {
+    let size = visibleLength(token);
+    // A token wider than a whole line (long filenames, URLs) fills the
+    // current line and continues on the next, instead of leaving a lone
+    // list number like "1." stranded above it.
+    while (size > width) {
+      const room = length ? width - length - 1 : width;
+      if (room < 4) {
+        rows.push(row);
+        row = '';
+        length = 0;
+        continue;
+      }
+      rows.push(row ? `${row} ${token.slice(0, room)}` : token.slice(0, room));
+      token = token.slice(room);
+      size = visibleLength(token);
+      row = '';
+      length = 0;
+    }
     if (length && length + 1 + size > width) {
       rows.push(row);
       row = token;
@@ -471,8 +501,11 @@ function Working({label}) {
     return () => clearInterval(timer);
   }, []);
   const seconds = Math.floor((tick * 150) / 1000);
+  // The mascot's face blinks for one frame every three seconds.
+  const face = tick % 20 === 19 ? g.blink : g.face;
   return (
     <Text>
+      <Text color={CYAN}>{face} </Text>
       <Text color={CYAN}>{g.frames[tick % g.frames.length]} </Text>
       <Text color={ACCENT}>{label}</Text>
       <Text dimColor>{compact ? ` ${seconds}s` : ` (${seconds}s ${g.sep} esc to stop)`}</Text>

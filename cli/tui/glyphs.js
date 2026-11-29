@@ -12,7 +12,11 @@ const UNICODE = {
   bullet: '•',
   bar: '│',
   frames: ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'],
-  border: 'round'
+  border: 'round',
+  // JOEBOT the butler bot: antenna, two eyes, a smile and a bow tie.
+  mascot: ['    ◦    ', '╭───┴───╮', '│ ●   ● │', '│   ‿   │', '╰──┬─┬──╯', '   ▶◆◀   '],
+  face: '(●‿●)',
+  blink: '(◡‿◡)'
 };
 
 const ASCII = {
@@ -25,7 +29,10 @@ const ASCII = {
   bullet: '*',
   bar: '|',
   frames: ['.  ', '.. ', '...', ' ..', '  .', '   '],
-  border: {topLeft: '+', top: '=', topRight: '+', right: '|', bottomRight: '+', bottom: '=', bottomLeft: '+', left: '|'}
+  border: {topLeft: '+', top: '=', topRight: '+', right: '|', bottomRight: '+', bottom: '=', bottomLeft: '+', left: '|'},
+  mascot: ['    o    ', '.===+===.', '| o   o |', '|   u   |', "'==+=+=='", '   >o<   '],
+  face: '(o.o)',
+  blink: '(u.u)'
 };
 
 export const g = asciiOnly ? ASCII : UNICODE;
