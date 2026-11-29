@@ -118,6 +118,8 @@ Severity: critical, high, medium, low. Status is open unless noted.
 | DF9 | Dogfood task b | A failing command showed a bare "exit 1": the summary read stdout, and the error was on stderr. | Show the error line from stderr when a command fails. | fixed || fixed |
 | DF10 | Dogfood task a rerun | The dash cleaner ate the separator after inline code ("getToolDefinitions()OpenAI"), because its line start rule anchored at each code split fragment; markdown table separator rows drew lines of dashes; and the cleaner's own source held raw dash characters. | Anchor only at real line starts, skip table separator rows when rendering, write dash characters as escapes. | fixed |
 | DF11 | Dogfood task d at 40 columns | Ink keeps the space at each wrap point, so most wrapped reply lines on a phone started one column off. | Prose is wrapped by JOEBOT word by word, keeping inline code and bold spans whole. Recaptured live: 0 misaligned lines. | fixed |
+| DF12 | Your phone, listing ~/storage/downloads | The model said "here are the items" without listing them: you only see a one line tool summary, and the prompt never said so. | The main prompt now says tool output is invisible to you and the reply must carry what you asked for. Rerun live: the files are listed in the reply. | fixed |
+| DF13 | Your phone, same chat | A filename longer than the line pushed its list number onto a line of its own. | Words longer than the line fill the current line and continue on the next. | fixed |
 | DF3 | Live P3 check | openai/gpt-oss-120b:free was withdrawn; earlier test turns that failed over to OpenRouter ran on the paid model and cost about 0.4 cents. | Free default plus a guard refusing ids without :free. | fixed |
 
 ### Dogfood runs
