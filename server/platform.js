@@ -1,3 +1,4 @@
+import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
@@ -64,7 +65,20 @@ export function environmentBlock() {
 // starting points disable the project root.
 export const projectRoot = process.cwd();
 
+// Compare real paths: a symlinked home (macOS /var vs /private/var) or a
+// Windows short name (RUNNER~1) must not slip past the check.
+function realDir(dir) {
+  try {
+    const real = fs.realpathSync.native(dir);
+    return isWindows ? real.toLowerCase() : real;
+  } catch {
+    return isWindows ? dir.toLowerCase() : dir;
+  }
+}
+
+const startedInHome = realDir(projectRoot) === realDir(os.homedir());
+
 export const projectRootProblem =
-  projectRoot === os.homedir() || projectRoot === path.parse(projectRoot).root
-    ? `JOEBOT was started in your ${projectRoot === os.homedir() ? 'home folder' : 'filesystem root'}, so file and shell tools are off to protect your private files. Quit, cd into a project folder, and start JOEBOT there.`
+  startedInHome || projectRoot === path.parse(projectRoot).root
+    ? `JOEBOT was started in your ${startedInHome ? 'home folder' : 'filesystem root'}, so file and shell tools are off to protect your private files. Quit, cd into a project folder, and start JOEBOT there.`
     : null;

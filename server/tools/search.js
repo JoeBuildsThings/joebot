@@ -42,7 +42,8 @@ async function walk(directory, query, results) {
 
         if (line.toLowerCase().includes(query.toLowerCase())) {
           results.push({
-            file: path.relative(PROJECT_ROOT, fullPath),
+            // Forward slashes on every OS so results read the same everywhere.
+            file: path.relative(PROJECT_ROOT, fullPath).split(path.sep).join('/'),
             line: index + 1,
             text: line.trim().slice(0, 200)
           });

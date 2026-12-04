@@ -31,8 +31,9 @@ test('a web chat loads as plain turns under a new CLI id and the file is untouch
   assert.equal(fs.readFileSync(path.join(data, 'conversations.json'), 'utf8'), before);
 });
 
+// Windows reports ENOENT where POSIX reports ENOTDIR for a file used as a folder.
 test('a failed save returns the error instead of hiding it', () => {
   fs.writeFileSync(path.join(data, 'blocker'), 'x');
   const problem = saveSession({id: '../blocker/inside', items: []});
-  assert.match(String(problem), /ENOTDIR|EEXIST|not a directory/i);
+  assert.match(String(problem), /ENOTDIR|EEXIST|ENOENT|not a directory/i);
 });
