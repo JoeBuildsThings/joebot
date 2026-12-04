@@ -1,3 +1,4 @@
+import './nodecheck.js';
 import {platformName} from './platform.js';
 import {setLastUserText} from './tools/exactquery.js';
 import dotenv from 'dotenv';
@@ -7,7 +8,7 @@ import express from 'express';
 import path from 'path';
 import {fileURLToPath} from 'url';
 
-import {generate} from './ai/router.js';
+import {generate, listModels} from './ai/router.js';
 
 import {
   createConversation,
@@ -34,10 +35,10 @@ const HOST = '127.0.0.1';
 
 // Only answer requests addressed to this machine by name. A web page using
 // DNS rebinding would arrive with its own Host header and is refused.
-const ALLOWED_HOSTS = new Set([`${HOST}:${PORT}`, `localhost:${PORT}`]);
-
 app.use((req, res, next) => {
-  if (!ALLOWED_HOSTS.has(String(req.headers.host || '').toLowerCase())) {
+  const port = req.socket.localPort;
+  const allowed = [`${HOST}:${port}`, `localhost:${port}`];
+  if (!allowed.includes(String(req.headers.host || '').toLowerCase())) {
     return res.status(403).json({error: 'Host not allowed'});
   }
   next();
@@ -51,7 +52,7 @@ app.get('/api/status', (req, res) => {
     name: 'JOEBOT',
     status: 'online',
     runtime: platformName,
-    providers: ['gemini', 'groq', 'openrouter'],
+    providers: listModels(),
     memory: {
       enabled: true,
       count: getMemories().length
@@ -181,6 +182,11 @@ app.delete('/api/memory/:index', (req, res) => {
   res.json({success: true});
 });
 
-app.listen(PORT, HOST, () => {
-  console.log(`[JOEBOT] Online at http://${HOST}:${PORT}`);
-});
+export default app;
+
+// Listen only when run directly (npm start), so tests can import the app.
+if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
+  app.listen(PORT, HOST, () => {
+    console.log(`[JOEBOT] Online at http://${HOST}:${PORT}`);
+  });
+}
