@@ -15,7 +15,9 @@ async function getAllowedRoots() {
   }
 
   allowedRootsPromise = (async () => {
-    const roots = projectRootProblem ? [] : [PROJECT_ROOT];
+    // Targets are compared as real paths, so the root must be one too, or a
+    // Windows short name (RUNNER~1) or symlinked folder refuses its own files.
+    const roots = projectRootProblem ? [] : [await realProjectRoot()];
 
     if (storageLink) {
       try {
@@ -29,6 +31,13 @@ async function getAllowedRoots() {
   })();
 
   return allowedRootsPromise;
+}
+
+let realRootPromise = null;
+
+export function realProjectRoot() {
+  realRootPromise ||= fs.realpath(PROJECT_ROOT).catch(() => PROJECT_ROOT);
+  return realRootPromise;
 }
 
 function isWithin(root, target) {

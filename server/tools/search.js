@@ -1,14 +1,11 @@
 import {promises as fs} from 'fs';
 import path from 'path';
-import {resolveSafePath, readTextFile} from './filesystem.js';
+import {resolveSafePath, readTextFile, realProjectRoot} from './filesystem.js';
 
-import {projectRoot} from '../platform.js';
-
-const PROJECT_ROOT = projectRoot;
 const IGNORED_DIRS = new Set(['node_modules', '.git', 'data']);
 const MAX_RESULTS = 40;
 
-async function walk(directory, query, results) {
+async function walk(directory, query, results, root) {
   if (results.length >= MAX_RESULTS) {
     return;
   }
@@ -27,7 +24,7 @@ async function walk(directory, query, results) {
     const fullPath = path.join(directory, entry.name);
 
     if (entry.isDirectory()) {
-      await walk(fullPath, query, results);
+      await walk(fullPath, query, results, root);
       continue;
     }
 
@@ -43,7 +40,7 @@ async function walk(directory, query, results) {
         if (line.toLowerCase().includes(query.toLowerCase())) {
           results.push({
             // Forward slashes on every OS so results read the same everywhere.
-            file: path.relative(PROJECT_ROOT, fullPath).split(path.sep).join('/'),
+            file: path.relative(root, fullPath).split(path.sep).join('/'),
             line: index + 1,
             text: line.trim().slice(0, 200)
           });
@@ -59,7 +56,7 @@ export async function searchCode(query, relativePath = '.') {
   const target = await resolveSafePath(relativePath || '.');
   const results = [];
 
-  await walk(target, query, results);
+  await walk(target, query, results, await realProjectRoot());
 
   return {query, matches: results, truncated: results.length >= MAX_RESULTS};
 }
