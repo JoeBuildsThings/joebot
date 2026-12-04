@@ -5,7 +5,8 @@ import {fileURLToPath} from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const DATA_DIR = path.join(__dirname, '../../data');
+// JOEBOT_DATA_DIR lets tests use a scratch folder instead of the real data.
+const DATA_DIR = process.env.JOEBOT_DATA_DIR || path.join(__dirname, '../../data');
 const PROFILE_FILE = path.join(DATA_DIR, 'profile.json');
 
 function ensureStorage() {
