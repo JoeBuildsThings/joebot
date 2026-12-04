@@ -25,6 +25,9 @@
   "author": "Adebiyi Joseph Ayomide",
   "license": "ISC",
   "type": "module",
+  "engines": {
+    "node": ">=20.12"
+  },
   "dependencies": {
     "@composio/core": "^0.19.0",
     "@heyputer/puter.js": "^2.6.3",
