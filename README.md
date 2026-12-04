@@ -29,30 +29,30 @@ JOEBOT is a personal AI agent for the terminal. It reads and searches your code,
 
 * **Real tool calling.** The model picks tools, the agent loop runs them and feeds the results back, up to 8 steps per request.
 * **Safe by default.** Reads and searches run on their own. Writes, shell commands and Composio actions stop at an approval card that waits for your keypress.
-* **Provider fallback.** Puter, Groq, OpenRouter and Gemini are tried in a set order, so a rate limit on one does not end your session.
+* **Provider fallback.** Free tier providers are tried in the order set in `server/config/models.js` (Groq, then OpenRouter, Gemini and Puter), so a rate limit on one does not end your session. Type `/model` to see or change the order.
 * **Honest reporting.** The core prompt requires JOEBOT to report only what it observed, and to lead with any failure.
 * **Personal memory.** Tell it a preference and it keeps it. Tell it to forget and it is gone.
-* **Two interfaces.** A terminal interface built with Ink, and a local web app with chat history.
+* **Two interfaces.** The terminal interface, built with Ink, has the full agent: tools, approvals, saved chats. The local web app is plain chat with history and no tools yet.
 
 <img src="assets/divider.svg" width="100%" alt=""/>
 
 ## Tools
 
 * `read_file`, `list_files` and `search_code` work inside the project and allowed storage folders. Automatic.
-* `web_search` uses Tavily with the exact words you typed. Start a message with `smart:` and the model rewrites the query instead, which helps with follow up questions. Automatic.
+* `web_search` uses Tavily with the exact words you typed. A second search in the same turn reuses the first result. Automatic.
 * `remember` and `forget` manage personal memory. Automatic.
 * `write_file` creates or changes a file. Needs approval.
 * `run_command` runs a shell command. Needs approval.
-* `use_composio` finds and runs actions in connected apps such as Gmail or GitHub, and only when you ask for it by name. Needs approval.
+* `use_composio` finds actions in connected apps such as Gmail or GitHub, and only when you ask for it by name. Running one needs approval.
 
 <img src="assets/divider.svg" width="100%" alt=""/>
 
 ## Safety model
 
-* **Approval card.** Typing yes in chat does not count. Only the keypress on the card does.
-* **File sandbox.** Access is limited to the project folder and shared storage. Symlinks are resolved, and `.env`, `.git`, `.ssh`, `node_modules` and `.git-credentials` are blocked.
-* **Shell guard.** Destructive patterns and anything touching your `.env` or API keys are refused. Paths outside the project are rejected. Commands time out after 30 seconds and output is capped at 8000 characters.
-* **Context limits.** Tool results are truncated before they go back to the model, and history is capped at 20 messages, which keeps small free tiers working.
+* **Approval card.** Typing yes in chat does not count. Only the keypress on the card does, and the card always shows the full command. "Yes for this session" covers only that exact command or file, and is never offered for chained commands.
+* **File sandbox.** Access is limited to the folder you start JOEBOT in, plus phone storage on Termux. Starting in your home folder turns file and shell tools off. Symlinks are resolved and broken ones refused, and every `.env` file, `.git`, `.ssh`, `node_modules` and `.git-credentials` are blocked. Huge and binary files are not read.
+* **Shell guard.** Commands run without any environment variable named like a key, token or password, so they cannot leak your API keys. Paths outside the project are rejected, commands time out after 30 seconds, and output is capped at 8000 characters.
+* **Context budget.** Tool results are cut to their head and tail before they enter history, and history is trimmed to each provider's token budget with a note listing what was dropped, which keeps small free tiers working.
 
 <img src="assets/divider.svg" width="100%" alt=""/>
 
@@ -60,7 +60,7 @@ JOEBOT is a personal AI agent for the terminal. It reads and searches your code,
 
 <img src="assets/flow.svg" alt="JOEBOT architecture: you, agent loop, approval gate, tools, router and AI providers" width="100%"/>
 
-1. You send a message from the terminal or the web app.
+1. You send a message from the terminal.
 2. The agent loop sends the conversation and the tool definitions to the router.
 3. The router tries the providers in order and returns either a reply or tool calls.
 4. Safe tools run immediately. Risky tools wait at the approval gate.
@@ -72,44 +72,64 @@ The order and models live in `server/config/models.js`.
 
 ## Quick start
 
-You need Node.js (tested on v26), Termux on Android, and keys for the providers you want to use.
+You need Node.js 20.12 or newer and keys for the providers you want to use. JOEBOT runs on Termux on Android and on desktop Linux; older Node versions get a clear message instead of a crash.
+
+**On a laptop (Linux Mint, Ubuntu and similar).** The `nodejs` package from apt is too old, so install Node with nvm:
+
+```bash
+curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
+# open a new terminal, then:
+nvm install 22
+```
+
+**On Termux.**
+
+```bash
+pkg install nodejs-lts git
+```
+
+**Then, on either:**
 
 ```bash
 git clone https://github.com/JoeBuildsThings/joebot.git ~/joebot
 cd ~/joebot
-npm install
+npm ci
+npm test
+npm link
 ```
 
 Create a `.env` file in the project folder:
 
 ```bash
-PUTER_AUTH_TOKEN=
 GROQ_API_KEY=
 OPENROUTER_API_KEY=
 GEMINI_API_KEY=
+PUTER_AUTH_TOKEN=
 TAVILY_API_KEY=
 COMPOSIO_API_KEY=
 COMPOSIO_USER_ID=
 ```
 
-* `PUTER_AUTH_TOKEN`, `GROQ_API_KEY`, `OPENROUTER_API_KEY` and `GEMINI_API_KEY` are the four model providers.
-* `OPENROUTER_MODEL` is optional and overrides the OpenRouter model.
+* `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY` and `PUTER_AUTH_TOKEN` are the model providers. Fill in the ones you have.
+* `OPENROUTER_MODEL` is optional. It must be a free model id ending in `:free`; JOEBOT refuses paid ones.
 * `TAVILY_API_KEY` powers web search.
 * `COMPOSIO_API_KEY` and `COMPOSIO_USER_ID` enable connected app actions.
+* Never commit `.env`. To move it between devices, copy it directly, for example with `scp`, and run `chmod 600 .env`.
 
-Start the terminal interface from the project folder:
+Start the terminal interface from a project folder, not your home folder:
 
 ```bash
-npx tsx --env-file=.env cli/tui/App.jsx
+cd ~/joebot
+joebot
 ```
+
+Optional: put your own standing instructions in `~/.joebot/JOEBOT.md` (all folders) or `JOEBOT.md` in a project folder.
 
 Or start the local web app and open http://127.0.0.1:8765:
 
 ```bash
 npm start
 ```
-
-Optional: run `npm link` to get the `joebot` command, which loads the `.env` from the project folder.
 
 <img src="assets/divider.svg" width="100%" alt=""/>
 
@@ -128,25 +148,13 @@ public/         web interface
 
 ## Status and known limits
 
-* Active development, with no automated tests yet.
+* Active development. `npm test` runs the automated suite.
+* Tested on Termux on Android and desktop Linux, at phone and laptop widths.
+* Terminal chats save automatically. `/chats` lists them and `/resume 1` reopens one.
+* The web app is plain chat. It sends no tools to the model, so nothing it does can bypass the terminal's approval card.
 * Fallback moves to the next provider when one fails, and reports every error if all of them fail. It does not judge weak replies.
-* Terminal chats are not saved between sessions yet.
-* Termux on Android is the only platform tested so far.
 
 ## Roadmap
 
-* Polish the terminal interface
-* Resume saved chats
+* Tools in the web app, behind the same approval gate as the terminal
 * Summarize old context instead of trimming it
-* Portable launcher and install script
-* Automated tests
-
-<img src="assets/divider.svg" width="100%" alt=""/>
-
-## Author
-
-Built by Adebiyi Joseph Ayomide ([JoeBuildsThings](https://github.com/JoeBuildsThings)). Portfolio: [joebuildsthings.netlify.app](https://joebuildsthings.netlify.app).
-
-## License
-
-ISC. See the [LICENSE](LICENSE) file.
