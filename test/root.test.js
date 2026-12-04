@@ -15,7 +15,7 @@ function probe(cwd, home) {
     try { await fsx.listFiles('.'); out.list = 'allowed'; } catch (e) { out.list = e.message; }
     try { await sh.runCommand('pwd'); out.shell = 'allowed'; } catch (e) { out.shell = e.message; }
     console.log(JSON.stringify(out));`;
-  return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], {cwd, env: {...process.env, HOME: home}}).toString());
+  return JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e', script], {cwd, env: {...process.env, HOME: home, USERPROFILE: home}}).toString());
 }
 
 test('starting in the home folder disables file and shell tools with a clear message', () => {

@@ -29,7 +29,7 @@ test('abort cancels the model request in flight and the turn ends as stopped', a
   assert.equal(agent.messages.at(-1).content, 'Stopped.');
 });
 
-test('abort kills a running shell command', async () => {
+test('abort kills a running shell command', {skip: process.platform === 'win32' && 'uses sleep from a POSIX shell'}, async () => {
   let step = 0;
   globalThis.fetch = async () => respond({choices: [{message: step++ === 0
       ? {content: '', tool_calls: [{id: 'c1', type: 'function', function: {name: 'run_command', arguments: '{"command":"sleep 20"}'}}]}

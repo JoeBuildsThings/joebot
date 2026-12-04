@@ -7,12 +7,16 @@ import {readFile, writeFile} from '../server/tools/filesystem.js';
 
 const here = path.join(process.cwd(), 'test', 'tmp_fs');
 const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'joebot_outside_'));
+// Creating symlinks on Windows needs admin rights or developer mode.
+const links = process.platform === 'win32' ? {skip: 'symlinks need privileges on Windows'} : {};
 
 test.before(() => {
   fs.rmSync(here, {recursive: true, force: true});
   fs.mkdirSync(here, {recursive: true});
-  fs.symlinkSync(path.join(outside, 'planted.txt'), path.join(here, 'dangling'));
-  fs.symlinkSync(path.join(outside, 'missing_dir'), path.join(here, 'dangling_dir'));
+  if (!links.skip) {
+    fs.symlinkSync(path.join(outside, 'planted.txt'), path.join(here, 'dangling'));
+    fs.symlinkSync(path.join(outside, 'missing_dir'), path.join(here, 'dangling_dir'));
+  }
   fs.writeFileSync(path.join(here, '.env.local'), 'X=1\n');
   fs.writeFileSync(path.join(here, '.env.production'), 'X=1\n');
   fs.writeFileSync(path.join(here, 'notes.env.md'), 'fine\n');
@@ -23,7 +27,7 @@ test.after(() => {
   fs.rmSync(outside, {recursive: true, force: true});
 });
 
-test('writing through a dangling symlink is refused and creates nothing outside', async () => {
+test('writing through a dangling symlink is refused and creates nothing outside', links, async () => {
   await assert.rejects(writeFile('test/tmp_fs/dangling', 'x'), /symlink/);
   await assert.rejects(writeFile('test/tmp_fs/dangling_dir/new.txt', 'x'), /symlink/);
   assert.equal(fs.existsSync(path.join(outside, 'planted.txt')), false);

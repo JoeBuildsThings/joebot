@@ -2,7 +2,10 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {runCommand, childEnv} from '../server/tools/shell.js';
 
-test('run_command child env never carries API keys or tokens', async () => {
+// These run POSIX sh commands and paths; Windows uses cmd.exe.
+const posixOnly = {skip: process.platform === 'win32' && 'needs a POSIX shell'};
+
+test('run_command child env never carries API keys or tokens', posixOnly, async () => {
   process.env.GROQ_API_KEY = 'test_only_value';
   process.env.PUTER_AUTH_TOKEN = 'test_only_value';
   process.env.SOME_SECRET = 'test_only_value';
@@ -17,7 +20,7 @@ test('childEnv keeps ordinary variables and the ssh agent socket', () => {
   assert.deepEqual(Object.keys(env).sort(), ['HOME', 'PATH', 'SSH_AUTH_SOCK']);
 });
 
-test('blocklist stops destructive commands without blocking harmless words', async () => {
+test('blocklist stops destructive commands without blocking harmless words', posixOnly, async () => {
   for (const command of ['rm -rf /', 'shutdown -h now', 'sudo reboot', 'ls; passwd', 'dd if=/dev/zero of=/dev/sda', 'cat .env']) {
     await assert.rejects(runCommand(command), /blocked/, command);
   }
@@ -27,7 +30,7 @@ test('blocklist stops destructive commands without blocking harmless words', asy
   }
 });
 
-test('outside project check is driven by platform roots, not hardcoded names', async () => {
+test('outside project check is driven by platform roots, not hardcoded names', posixOnly, async () => {
   const {touchesOutsideProject} = await import('../server/tools/shell.js');
   const opts = {project: '/h/code/app', home: '/h', privateRoots: ['/sdcard', '/storage']};
   for (const command of ['cat ~/.bashrc', 'ls ~', 'cat /h/notes.txt', 'cp x /sdcard/y', 'ls /storage/emulated/0']) {
