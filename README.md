@@ -114,6 +114,7 @@ COMPOSIO_USER_ID=
 ```
 
 * `XAI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY` and `PUTER_AUTH_TOKEN` are the model providers. Fill in the ones you have. Get an xAI key at console.x.ai.
+* Run `npm run providers` to check which providers answer with your keys.
 * `XAI_MODEL` is optional. It defaults to `grok-build-0.1`; set it to use another Grok model.
 * `OPENROUTER_MODEL` is optional. It must be a free model id ending in `:free`; JOEBOT refuses paid ones.
 * `TAVILY_API_KEY` powers web search.

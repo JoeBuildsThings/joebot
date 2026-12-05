@@ -91,6 +91,7 @@ class Agent {
     const toolCalls = [];
     let lastText = '';
     let lastResult = {};
+    let fallbackNoted = false;
 
     for (let step = 0; step < MAX_STEPS; step++) {
       if (this.aborted) {
@@ -117,6 +118,15 @@ class Agent {
         }
         throw error;
       }
+      // A silent fallback hides why the chosen model was skipped, so say so once per request.
+      if (!fallbackNoted && result.failures?.length && this.onTool) {
+        fallbackNoted = true;
+        await this.onTool({
+          phase: 'note',
+          text: `Skipped ${result.failures.join('; ')}. Answered on ${result.provider} ${result.model} instead.`
+        });
+      }
+
       logTiming(`step ${step} model ${Date.now() - stepStart}ms provider ${result.provider} model ${result.model} promptChars ${JSON.stringify(this.messages).length + AGENT_INSTRUCTIONS.length + JSON.stringify(this.toolDefinitions).length} toolCalls ${(result.toolCalls || []).length}`);
 
       if (!result.toolCalls || result.toolCalls.length === 0) {
