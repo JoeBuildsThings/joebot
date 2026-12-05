@@ -6,6 +6,8 @@ process.env.GROQ_API_KEY = 'test';
 process.env.OPENROUTER_API_KEY = 'test';
 delete process.env.PUTER_AUTH_TOKEN;
 delete process.env.GEMINI_API_KEY;
+delete process.env.XAI_API_KEY;
+delete process.env.XAI_MODEL;
 
 const {generate} = await import('../server/ai/router.js');
 

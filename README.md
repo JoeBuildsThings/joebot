@@ -6,6 +6,7 @@
   <img src="https://img.shields.io/badge/Node.js-339933?style=for-the-badge&logo=node.js&logoColor=white" alt="Node.js"/>
   <img src="https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black" alt="JavaScript"/>
   <img src="https://img.shields.io/badge/Ink-4D9DFF?style=for-the-badge&logo=react&logoColor=white" alt="Ink terminal interface"/>
+  <img src="https://img.shields.io/badge/Powered_by-Grok-000000?style=for-the-badge&logo=x&logoColor=white" alt="Powered by xAI Grok"/>
   <img src="https://img.shields.io/badge/Status-Active_development-2EE6E6?style=for-the-badge" alt="Status: active development"/>
 </p>
 
@@ -29,7 +30,8 @@ JOEBOT is a personal AI agent for the terminal. It reads and searches your code,
 
 * **Real tool calling.** The model picks tools, the agent loop runs them and feeds the results back, up to 8 steps per request.
 * **Safe by default.** Reads and searches run on their own. Writes, shell commands and Composio actions stop at an approval card that waits for your keypress.
-* **Provider fallback.** Free tier providers are tried in the order set in `server/config/models.js` (Groq, then OpenRouter, Gemini and Puter), so a rate limit on one does not end your session. Type `/model` to see or change the order.
+* **Grok first.** xAI Grok is the primary model, with `grok-build-0.1`, xAI's agentic coding model, as the default. It runs the full tool calling loop, streamed, through xAI's API. Without an xAI key, JOEBOT still reaches the same Grok model through Puter.
+* **Provider fallback.** Providers are tried in the order set in `server/config/models.js` (xAI Grok, then Groq, OpenRouter, Gemini and Puter), so a rate limit on one does not end your session. Type `/model` to see or change the order.
 * **Honest reporting.** The core prompt requires JOEBOT to report only what it observed, and to lead with any failure.
 * **Personal memory.** Tell it a preference and it keeps it. Tell it to forget and it is gone.
 * **Two interfaces.** The terminal interface, built with Ink, has the full agent: tools, approvals, saved chats. The local web app is plain chat with history and no tools yet.
@@ -101,6 +103,7 @@ npm link
 Create a `.env` file in the project folder:
 
 ```bash
+XAI_API_KEY=
 GROQ_API_KEY=
 OPENROUTER_API_KEY=
 GEMINI_API_KEY=
@@ -110,7 +113,8 @@ COMPOSIO_API_KEY=
 COMPOSIO_USER_ID=
 ```
 
-* `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY` and `PUTER_AUTH_TOKEN` are the model providers. Fill in the ones you have.
+* `XAI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY` and `PUTER_AUTH_TOKEN` are the model providers. Fill in the ones you have. Get an xAI key at console.x.ai.
+* `XAI_MODEL` is optional. It defaults to `grok-build-0.1`; set it to use another Grok model.
 * `OPENROUTER_MODEL` is optional. It must be a free model id ending in `:free`; JOEBOT refuses paid ones.
 * `TAVILY_API_KEY` powers web search.
 * `COMPOSIO_API_KEY` and `COMPOSIO_USER_ID` enable connected app actions.

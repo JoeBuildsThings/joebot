@@ -10,8 +10,9 @@ import * as gemini from './providers/gemini.js';
 import * as groq from './providers/groq.js';
 import * as puter from './providers/puter.js';
 import * as openrouter from './providers/openrouter.js';
+import * as xai from './providers/xai.js';
 
-const providers = {gemini, groq, openrouter, puter};
+const providers = {gemini, groq, openrouter, puter, xai};
 
 const TIMEOUT_MS = Number(process.env.JOEBOT_TIMEOUT_MS) || 90000;
 
