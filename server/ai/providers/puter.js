@@ -1,5 +1,18 @@
 import {init} from '@heyputer/puter.js/src/init.cjs';
 
+// The Puter SDK touches localStorage, which makes Node print an
+// ExperimentalWarning straight into the terminal UI. Drop only that one.
+const printWarning = process.listeners('warning');
+process.removeAllListeners('warning');
+process.on('warning', warning => {
+  if (warning.name === 'ExperimentalWarning' && /localStorage/.test(warning.message)) {
+    return;
+  }
+  for (const listener of printWarning) {
+    listener(warning);
+  }
+});
+
 let puterInstance = null;
 
 function getPuter() {
@@ -36,11 +49,11 @@ function untilAborted(promise, signal) {
 export async function generate({model, messages, tools, toolChoice, onText, signal}) {
   const puter = getPuter();
 
-  const options = {};
-
-  if (model && model !== 'default') {
-    options.model = model;
+  if (!model) {
+    throw new Error('Puter needs a model id. Set PUTER_MODEL in .env.');
   }
+
+  const options = {model};
 
   if (tools && tools.length) {
     options.tools = tools;

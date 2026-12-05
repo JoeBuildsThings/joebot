@@ -30,8 +30,8 @@ JOEBOT is a personal AI agent for the terminal. It reads and searches your code,
 
 * **Real tool calling.** The model picks tools, the agent loop runs them and feeds the results back, up to 8 steps per request.
 * **Safe by default.** Reads and searches run on their own. Writes, shell commands and Composio actions stop at an approval card that waits for your keypress.
-* **Grok first.** xAI Grok is the primary model, with `grok-build-0.1`, xAI's agentic coding model, as the default. It runs the full tool calling loop, streamed, through xAI's API. Without an xAI key, JOEBOT still reaches the same Grok model through Puter.
-* **Provider fallback.** Providers are tried in the order set in `server/config/models.js` (xAI Grok, then Groq, OpenRouter, Gemini and Puter), so a rate limit on one does not end your session. Type `/model` to see or change the order.
+* **Grok first.** xAI Grok is the primary model, with `grok-build-0.1`, xAI's agentic coding model, as the default. It runs the full tool calling loop, streamed, through xAI's API. Grok can also be reached through Puter.
+* **Provider fallback.** Providers are tried in the order set in `server/config/models.js` (xAI Grok, then Groq, OpenRouter, Gemini and Puter), so a rate limit on one does not end your session. Providers with no key are skipped, and if the model you picked fails, the chat says why and names the model that answered. Type `/model` to see or change the order.
 * **Honest reporting.** The core prompt requires JOEBOT to report only what it observed, and to lead with any failure.
 * **Personal memory.** Tell it a preference and it keeps it. Tell it to forget and it is gone.
 * **Two interfaces.** The terminal interface, built with Ink, has the full agent: tools, approvals, saved chats. The local web app is plain chat with history and no tools yet.
@@ -116,6 +116,7 @@ COMPOSIO_USER_ID=
 * `XAI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY` and `PUTER_AUTH_TOKEN` are the model providers. Fill in the ones you have. Get an xAI key at console.x.ai.
 * Run `npm run providers` to check which providers answer with your keys.
 * `XAI_MODEL` is optional. It defaults to `grok-build-0.1`; set it to use another Grok model.
+* `PUTER_MODEL` is optional. It defaults to `x-ai/grok-build-0.1`.
 * `OPENROUTER_MODEL` is optional. It must be a free model id ending in `:free`; JOEBOT refuses paid ones.
 * `TAVILY_API_KEY` powers web search.
 * `COMPOSIO_API_KEY` and `COMPOSIO_USER_ID` enable connected app actions.

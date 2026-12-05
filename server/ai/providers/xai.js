@@ -38,7 +38,8 @@ export async function generate({messages, model, maxTokens, tools, toolChoice, o
     let detail = '';
     try {
       const data = JSON.parse(text);
-      detail = data?.error?.message || data?.error || '';
+      const reason = data?.error?.message ?? data?.error ?? '';
+      detail = typeof reason === 'string' ? reason : JSON.stringify(reason);
     } catch {
       detail = text.replace(/\s+/g, ' ').slice(0, 200);
     }

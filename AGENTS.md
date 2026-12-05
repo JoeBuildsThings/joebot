@@ -2,7 +2,7 @@
 
 ## Project
 
-joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling agent with multi provider fallback in this order: xai (Grok), groq, openrouter, gemini, then puter (Grok through Puter, then the Puter default) as the last resort.
+joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling agent with multi provider fallback in this order: xai (Grok), groq, openrouter, gemini, then puter as the last resort. Providers with no key are skipped, not counted as failures.
 
 ## Environment constraints
 
