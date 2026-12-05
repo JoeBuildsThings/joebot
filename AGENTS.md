@@ -2,7 +2,7 @@
 
 ## Project
 
-joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling agent with multi provider fallback in this order: groq, openrouter, gemini, then puter as the last resort.
+joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling agent with multi provider fallback in this order: xai (Grok), groq, openrouter, gemini, then puter (Grok through Puter, then the Puter default) as the last resort.
 
 ## Environment constraints
 
@@ -20,6 +20,7 @@ joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling a
 
 - server/ai/router.js is the single entry point for model calls. Never call a provider file directly from elsewhere.
 - Every provider in server/ai/providers must return {reply, toolCalls, raw} or throw.
+- OpenAI compatible streaming providers (groq, xai) share server/ai/providers/openaiStream.js. Fix stream parsing there, not in each provider.
 - Tool schemas are defined once in server/tools/index.js in OpenAI function calling format. Provider specific files must adapt that shape themselves, never change the shared schema to suit one provider.
 - Composio tools only fire when the user explicitly requests them, this is enforced through the use_composio tool description, not a separate gate. Do not make Composio automatic without an explicit decision to change this.
 - Filesystem access is sandboxed. Do not widen file or shell access without an explicit instruction, and log the change in this file when it happens.

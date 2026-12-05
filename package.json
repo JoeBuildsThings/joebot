@@ -17,6 +17,8 @@
     "nodejs",
     "termux",
     "ink",
+    "grok",
+    "xai",
     "groq",
     "openrouter",
     "gemini",
