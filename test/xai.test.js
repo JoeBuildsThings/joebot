@@ -62,9 +62,19 @@ test('an xAI error carries the status and the API message', async () => {
   await assert.rejects(xai.generate({model: 'grok-build-0.1', messages: []}), /status 403: Your team has no credits/);
 });
 
-test('Grok is first in the list, and Puter carries a Grok fallback', () => {
+test('Grok is first in the list, and every entry names a real model', () => {
   assert.deepEqual(models.all[0], {provider: 'xai', model: 'grok-build-0.1', inputTokens: 60000});
-  assert.ok(models.all.some(item => item.provider === 'puter' && item.model === 'x-ai/grok-build-0.1'));
+  assert.ok(models.all.every(item => item.model && item.model !== 'default'));
+});
+
+test('an xAI error object without a message is shown as JSON, not [object Object]', async () => {
+  process.env.XAI_API_KEY = 'test';
+  globalThis.fetch = async () => ({
+    ok: false,
+    status: 400,
+    text: async () => JSON.stringify({error: {code: 'bad_model'}})
+  });
+  await assert.rejects(xai.generate({model: 'grok-build-0.1', messages: []}), /status 400: \{"code":"bad_model"\}/);
 });
 
 test('the header model skips providers with no key', () => {

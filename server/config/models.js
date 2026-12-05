@@ -3,8 +3,8 @@
 // input tokens against an 8000 tokens per minute limit, so it gets headroom.
 //
 // xAI Grok goes first when XAI_API_KEY is set; the router skips any
-// provider with no key. The second Grok entry reaches the same
-// model through Puter, so Grok stays available without an xAI key.
+// provider with no key. XAI_MODEL, OPENROUTER_MODEL and PUTER_MODEL
+// override the default model for their provider.
 const all = [
   {provider: 'xai', model: process.env.XAI_MODEL || 'grok-build-0.1', inputTokens: 60000},
   {provider: 'groq', model: 'openai/gpt-oss-120b', inputTokens: 6000},
@@ -14,8 +14,7 @@ const all = [
     inputTokens: 60000
   },
   {provider: 'gemini', model: 'gemini-3.6-flash', inputTokens: 60000},
-  {provider: 'puter', model: 'x-ai/grok-build-0.1', inputTokens: 30000},
-  {provider: 'puter', model: 'default', inputTokens: 30000}
+  {provider: 'puter', model: process.env.PUTER_MODEL || 'x-ai/grok-build-0.1', inputTokens: 30000}
 ];
 
 export default {all};
