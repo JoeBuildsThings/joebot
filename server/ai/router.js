@@ -1,4 +1,4 @@
-import models from '../config/models.js';
+import models, {isConfigured} from '../config/models.js';
 import personality from './personality.js';
 import {environmentBlock} from '../platform.js';
 import * as profileMemory from './profileMemory.js';
@@ -82,11 +82,19 @@ export async function generate({
   prefer = null
 }) {
   const failures = [];
+  const unconfigured = [];
 
   for (const candidate of orderCandidates(prefer)) {
     const provider = providers[candidate.provider];
 
     if (!provider) {
+      continue;
+    }
+
+    // No key is a setup choice, not a failure, so it is skipped quietly and
+    // only named if every provider fails.
+    if (!isConfigured(candidate)) {
+      unconfigured.push(candidate.provider);
       continue;
     }
 
@@ -133,7 +141,8 @@ export async function generate({
         toolCalls: result.toolCalls || [],
         raw: result.raw || null,
         provider: candidate.provider,
-        model: candidate.model
+        model: candidate.model,
+        failures: [...failures]
       };
     } catch (error) {
       if (signal?.aborted) {
@@ -155,7 +164,9 @@ export async function generate({
     }
   }
 
-  const error = new Error('All JOEBOT providers failed. ' + failures.join(' | '));
+  const missing = [...new Set(unconfigured)];
+  const detail = [...failures, ...(missing.length ? [`no key set for ${missing.join(', ')}`] : [])];
+  const error = new Error('All JOEBOT providers failed. ' + detail.join(' | '));
   error.code = 'ALL_PROVIDERS_FAILED';
   throw error;
 }

@@ -2,8 +2,8 @@
 // request, system prompt and tool schemas included. Groq free tier counts
 // input tokens against an 8000 tokens per minute limit, so it gets headroom.
 //
-// xAI Grok goes first when XAI_API_KEY is set; without a key it fails at
-// once and the router moves on. The second Grok entry reaches the same
+// xAI Grok goes first when XAI_API_KEY is set; the router skips any
+// provider with no key. The second Grok entry reaches the same
 // model through Puter, so Grok stays available without an xAI key.
 const all = [
   {provider: 'xai', model: process.env.XAI_MODEL || 'grok-build-0.1', inputTokens: 60000},
@@ -28,8 +28,12 @@ const keys = {
   puter: 'PUTER_AUTH_TOKEN'
 };
 
+export function isConfigured(item) {
+  return Boolean(process.env[keys[item.provider]]);
+}
+
 // The first model whose provider has a key, for display. Read at call time
 // because .env can load after this module.
 export function firstConfigured(list = all) {
-  return list.find(item => process.env[keys[item.provider]]) || list[0];
+  return list.find(isConfigured) || list[0];
 }

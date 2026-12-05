@@ -104,3 +104,35 @@ test('streamed Groq tool calls always get an id', async () => {
   assert.equal(result.toolCalls.length, 1);
   assert.ok(result.toolCalls[0].id);
 });
+
+test('providers with no key are skipped quietly and never called', async () => {
+  const calls = [];
+  globalThis.fetch = okFetch(calls);
+  const result = await generate({messages: [{role: 'user', content: 'hi'}]});
+  assert.equal(result.provider, 'groq');
+  assert.deepEqual(result.failures, []);
+  assert.ok(calls.every(call => !call.url.includes('x.ai')));
+});
+
+test('a fallback reports why the preferred provider failed', async () => {
+  const {listModels} = await import('../server/ai/router.js');
+  const openrouter = listModels().find(item => item.provider === 'openrouter');
+  globalThis.fetch = async (url, options) => {
+    if (String(url).includes('openrouter')) {
+      return {ok: false, status: 429, text: async () => JSON.stringify({error: {message: 'Rate limited'}})};
+    }
+    const payload = {choices: [{message: {content: 'hi'}}]};
+    return {ok: true, status: 200, json: async () => payload, text: async () => JSON.stringify(payload)};
+  };
+  const result = await generate({messages: [{role: 'user', content: 'hi'}], prefer: openrouter});
+  assert.equal(result.provider, 'groq');
+  assert.match(result.failures[0], /^openrouter: .*Rate limited/);
+});
+
+test('when everything fails, providers with no key are named', async () => {
+  globalThis.fetch = async () => ({ok: false, status: 500, text: async () => 'down', json: async () => ({})});
+  await assert.rejects(
+    generate({messages: [{role: 'user', content: 'hi'}]}),
+    error => error.code === 'ALL_PROVIDERS_FAILED' && /no key set for xai, gemini, puter/.test(error.message)
+  );
+});
