@@ -120,6 +120,26 @@ test('the free tier rate limit explains the limit and the reset time', async () 
   });
 });
 
+test('an upstream 429 says the model is busy, not that the user hit a limit', async () => {
+  globalThis.fetch = async () => ({
+    ok: false,
+    status: 429,
+    headers: new Headers(),
+    text: async () => JSON.stringify({error: {
+      message: 'Provider returned error',
+      code: 429,
+      metadata: {provider_name: 'Example', limit_source: 'upstream_provider_shared_pool'}
+    }})
+  });
+  await assert.rejects(generate({messages: [{role: 'user', content: 'hi'}]}), error => {
+    assert.equal(error.status, 429);
+    assert.match(error.message, /busy/);
+    assert.match(error.message, /not your daily limit/);
+    assert.doesNotMatch(error.message, /50 a day/);
+    return true;
+  });
+});
+
 test('streaming skips keep alive comments and joins tool call pieces', async () => {
   globalThis.fetch = streamFetch([
     ': OPENROUTER PROCESSING\n\n',

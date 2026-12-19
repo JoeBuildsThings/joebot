@@ -214,6 +214,7 @@ Every step of a task is one request, so a question that needs three tool calls u
 | `OPENROUTER_API_KEY is not set` | Copy `.env.example` to `.env` and add your key. |
 | `OpenRouter rejected the API key` | The key is wrong or revoked. Create a new one at openrouter.ai/keys. |
 | `OpenRouter rate limit reached` | You hit the free limit. Wait for the reset time shown, or check `/usage`. |
+| `The free model is busy at its provider` | That model's shared free pool is full for everyone. Wait a minute, or move another model first with `/model`. |
 | `is not a free model` | A model id in `.env` does not end in `:free`. |
 | A model keeps failing | Free models are retired often. Run `npm run models` to see which ones answer, then update `OPENROUTER_MODEL` or `OPENROUTER_FALLBACKS`. |
 | `Could not connect to OpenRouter` | No internet connection, or a VPN or proxy is blocking it. |

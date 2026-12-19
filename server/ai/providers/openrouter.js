@@ -29,13 +29,18 @@ function resetTime(response) {
 }
 
 // Turn an HTTP failure into one plain sentence: what happened and what to do.
-export function describeFailure(status, detail, response) {
+export function describeFailure(status, detail, response, metadata) {
   const reason = detail ? ` (${detail})` : '';
   if (status === 401) {
     return 'OpenRouter rejected the API key. Check OPENROUTER_API_KEY in .env.';
   }
   if (status === 402) {
     return 'OpenRouter reports a negative credit balance, which blocks free models too. Add credit at openrouter.ai/settings/credits.';
+  }
+  // A 429 that names an upstream provider means the model's shared free pool
+  // is full for everyone, while the account itself still has requests left.
+  if (status === 429 && (metadata?.provider_name || /upstream/.test(metadata?.limit_source || ''))) {
+    return 'The free model is busy at its provider right now. This is shared capacity, not your daily limit. Try again in a minute, or pick another model with /model.';
   }
   if (status === 429) {
     return `OpenRouter rate limit reached${reason}. Free models allow 20 requests a minute and 50 a day, or 1000 a day once you have bought 10 dollars of credit.${resetTime(response)}`;
@@ -49,8 +54,8 @@ export function describeFailure(status, detail, response) {
   return `OpenRouter request failed with status ${status}${reason}.`;
 }
 
-function failure(status, detail, response) {
-  const error = new Error(describeFailure(status, detail, response));
+function failure(status, detail, response, metadata) {
+  const error = new Error(describeFailure(status, detail, response, metadata));
   error.status = status;
   return error;
 }
@@ -107,7 +112,7 @@ async function readStream(response, onText) {
     }
     // Errors after the 200 status arrive as a chunk with a top level error.
     if (event.error) {
-      throw failure(Number(event.error.code) || 502, shorten(event.error.message));
+      throw failure(Number(event.error.code) || 502, shorten(event.error.message), null, event.error.metadata);
     }
     model = event.model || model;
     usage = event.usage || usage;
@@ -179,10 +184,13 @@ export async function generate({models, model, messages, tools, toolChoice, onTe
   if (!response.ok) {
     const text = await response.text().catch(() => '');
     let detail = shorten(text);
+    let metadata = null;
     try {
-      detail = shorten(JSON.parse(text)?.error?.message) || detail;
+      const parsed = JSON.parse(text)?.error;
+      detail = shorten(parsed?.message) || detail;
+      metadata = parsed?.metadata || null;
     } catch {}
-    throw failure(response.status, detail, response);
+    throw failure(response.status, detail, response, metadata);
   }
 
   if (stream && response.body) {
@@ -198,7 +206,7 @@ export async function generate({models, model, messages, tools, toolChoice, onTe
     throw failure(502, 'the reply was not valid JSON');
   }
   if (data.error) {
-    throw failure(Number(data.error.code) || 502, shorten(data.error.message));
+    throw failure(Number(data.error.code) || 502, shorten(data.error.message), null, data.error.metadata);
   }
   const message = data.choices?.[0]?.message || {};
   return {
