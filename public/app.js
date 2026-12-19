@@ -622,11 +622,11 @@ async function showStatus() {
       await api("/api/status");
 
     showToast(
-      `JOEBOT is ${status.status}. ${status.providers.length} AI providers connected.`
+      `JOEBOT is ${status.status}. Model: ${status.providers[0]?.model || "none set"}, via OpenRouter.`
     );
 
   } catch {
-    showToast("JOEBOT status unavailable.");
+    showToast("Could not reach the JOEBOT server. Check that it is still running.");
   }
 }
 

@@ -1,38 +1,36 @@
-// inputTokens is the most prompt tokens JOEBOT sends to that model in one
-// request, system prompt and tool schemas included. Groq free tier counts
-// input tokens against an 8000 tokens per minute limit, so it gets headroom.
+// OpenRouter is the only model provider. Every model here must be a free
+// variant (id ending in :free) so JOEBOT never spends credit.
 //
-// xAI Grok goes first when XAI_API_KEY is set; the router skips any
-// provider with no key. XAI_MODEL, OPENROUTER_MODEL and PUTER_MODEL
-// override the default model for their provider.
-const all = [
-  {provider: 'xai', model: process.env.XAI_MODEL || 'grok-build-0.1', inputTokens: 60000},
-  {provider: 'groq', model: 'openai/gpt-oss-120b', inputTokens: 6000},
-  {
-    provider: 'openrouter',
-    model: process.env.OPENROUTER_MODEL || 'nvidia/nemotron-3-ultra-550b-a55b:free',
-    inputTokens: 60000
-  },
-  {provider: 'gemini', model: 'gemini-3.6-flash', inputTokens: 60000},
-  {provider: 'puter', model: process.env.PUTER_MODEL || 'x-ai/grok-build-0.1', inputTokens: 30000}
-];
+// The list is sent as OpenRouter's models array: OpenRouter tries each model
+// in order on its side when one is down or rate limited, in a single request.
+// Keep it to three entries; longer fallback lists are rejected.
+//
+// OPENROUTER_MODEL replaces the first entry. OPENROUTER_FALLBACKS, a comma
+// separated list, replaces the rest (set it empty for no fallbacks).
 
-export default {all};
+const DEFAULT_MODEL = 'nvidia/nemotron-3-ultra-550b-a55b:free';
+const DEFAULT_FALLBACKS = ['z-ai/glm-5.3:free', 'google/gemma-4-31b-it:free'];
+const MAX_MODELS = 3;
 
-const keys = {
-  xai: 'XAI_API_KEY',
-  groq: 'GROQ_API_KEY',
-  openrouter: 'OPENROUTER_API_KEY',
-  gemini: 'GEMINI_API_KEY',
-  puter: 'PUTER_AUTH_TOKEN'
+// inputTokens is the most prompt tokens JOEBOT sends in one request, system
+// prompt and tool schemas included. Free models accept far more, but a
+// smaller prompt is faster on a phone connection and keeps replies focused.
+const INPUT_TOKENS = Number(process.env.JOEBOT_INPUT_TOKENS) || 60000;
+
+function parseList(value) {
+  return String(value)
+    .split(',')
+    .map(item => item.trim())
+    .filter(Boolean);
+}
+
+export function buildModelList(env = process.env) {
+  const primary = (env.OPENROUTER_MODEL || '').trim() || DEFAULT_MODEL;
+  const fallbacks = env.OPENROUTER_FALLBACKS === undefined ? DEFAULT_FALLBACKS : parseList(env.OPENROUTER_FALLBACKS);
+  const unique = [...new Set([primary, ...fallbacks])].slice(0, MAX_MODELS);
+  return unique.map(model => ({provider: 'openrouter', model, inputTokens: INPUT_TOKENS}));
+}
+
+export default {
+  all: buildModelList()
 };
-
-export function isConfigured(item) {
-  return Boolean(process.env[keys[item.provider]]);
-}
-
-// The first model whose provider has a key, for display. Read at call time
-// because .env can load after this module.
-export function firstConfigured(list = all) {
-  return list.find(isConfigured) || list[0];
-}

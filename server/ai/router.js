@@ -1,4 +1,4 @@
-import models, {isConfigured} from '../config/models.js';
+import models from '../config/models.js';
 import personality from './personality.js';
 import {environmentBlock} from '../platform.js';
 import * as profileMemory from './profileMemory.js';
@@ -6,13 +6,7 @@ import {skillsBlock} from './skills.js';
 import {instructionsBlock} from './instructions.js';
 import {estimateTokens, fitMessages} from './context.js';
 
-import * as gemini from './providers/gemini.js';
-import * as groq from './providers/groq.js';
-import * as puter from './providers/puter.js';
 import * as openrouter from './providers/openrouter.js';
-import * as xai from './providers/xai.js';
-
-const providers = {gemini, groq, openrouter, puter, xai};
 
 const TIMEOUT_MS = Number(process.env.JOEBOT_TIMEOUT_MS) || 90000;
 
@@ -34,12 +28,16 @@ function buildMemoryBlock() {
   return `PERSONAL MEMORY\n${list}`;
 }
 
-function runtimeBlock(candidate) {
-  return `RUNTIME\nYou are running on provider ${candidate.provider}, model ${candidate.model}. If asked which model or provider you are, say exactly this. If a provider fails, JOEBOT falls back to the next one in its list, so this can change between replies.`;
+function runtimeBlock(list) {
+  const [first, ...rest] = list.map(item => item.model);
+  const fallback = rest.length
+    ? ` If it is busy or down, OpenRouter answers with the next model in this list instead: ${rest.join(', ')}.`
+    : '';
+  return `RUNTIME\nYou run on OpenRouter, model ${first}.${fallback} If asked which model you are, say this.`;
 }
 
-function buildSystemPrompt(systemAddition = '', candidate) {
-  const parts = [personality, environmentBlock(), runtimeBlock(candidate), buildMemoryBlock(), skillsBlock(), systemAddition, instructionsBlock()];
+function buildSystemPrompt(systemAddition = '', list) {
+  const parts = [personality, environmentBlock(), runtimeBlock(list), buildMemoryBlock(), skillsBlock(), systemAddition, instructionsBlock()];
   return parts.filter(Boolean).join('\n\n');
 }
 
@@ -57,16 +55,14 @@ function orderCandidates(prefer) {
 
 function assertValidProviderResult(result, providerName) {
   if (!result) {
-    throw new Error(`Provider contract violation: ${providerName}.generate() returned no result`);
+    throw new Error(`${providerName} returned no result.`);
   }
 
   const hasToolCalls = Array.isArray(result.toolCalls) && result.toolCalls.length > 0;
   const hasReply = typeof result.reply === 'string' && result.reply.trim() !== '';
 
   if (!hasReply && !hasToolCalls) {
-    throw new Error(
-      `Provider contract violation: ${providerName}.generate() returned neither a reply nor tool calls`
-    );
+    throw new Error(`${providerName} returned an empty reply. Try again, or switch model with /model.`);
   }
 }
 
@@ -79,94 +75,81 @@ export async function generate({
   onText = null,
   onReset = null,
   signal = null,
-  prefer = null
+  prefer = null,
+  exact = false
 }) {
-  const failures = [];
-  const unconfigured = [];
+  // exact sends only the preferred model, with no fallback, for health checks.
+  const list = exact && prefer ? models.all.filter(item => item.model === prefer.model) : orderCandidates(prefer);
+  if (!list.length) {
+    throw new Error(`${prefer?.model} is not in the model list.`);
+  }
+  const systemPrompt = buildSystemPrompt(systemAddition, list);
+  const fixedTokens = estimateTokens(systemPrompt) + estimateTokens(JSON.stringify(tools || []));
+  const inputTokens = Math.min(...list.map(item => item.inputTokens || 30000));
+  const budget = Math.max(500, inputTokens - fixedTokens);
+  const finalMessages = [{role: 'system', content: systemPrompt}, ...fitMessages(messages, budget)];
 
-  for (const candidate of orderCandidates(prefer)) {
-    const provider = providers[candidate.provider];
+  if (signal?.aborted) {
+    throw abortError();
+  }
 
-    if (!provider) {
-      continue;
-    }
+  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+  const callSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  let streamed = false;
+  const wrapped = onText
+    ? chunk => {
+        streamed = true;
+        onText(chunk);
+      }
+    : undefined;
 
-    // No key is a setup choice, not a failure, so it is skipped quietly and
-    // only named if every provider fails.
-    if (!isConfigured(candidate)) {
-      unconfigured.push(candidate.provider);
-      continue;
-    }
+  if (debug) {
+    console.log(`[JOEBOT DEBUG] OpenRouter models ${list.map(item => item.model).join(', ')}`);
+  }
 
-    const systemPrompt = buildSystemPrompt(systemAddition, candidate);
-    const fixedTokens = estimateTokens(systemPrompt) + estimateTokens(JSON.stringify(tools || []));
+  try {
+    const result = await openrouter.generate({
+      models: list.map(item => item.model),
+      messages: finalMessages,
+      tools,
+      toolChoice,
+      onText: wrapped,
+      signal: callSignal
+    });
 
-    const budget = Math.max(500, (candidate.inputTokens || 30000) - fixedTokens);
-    const finalMessages = [{role: 'system', content: systemPrompt}, ...fitMessages(messages, budget)];
+    assertValidProviderResult(result, 'OpenRouter');
 
-    let streamed = false;
-
-    const wrapped = onText
-      ? chunk => {
-          streamed = true;
-          onText(chunk);
-        }
-      : undefined;
-
+    const answered = result.model || list[0].model;
+    return {
+      reply: result.reply || '',
+      toolCalls: result.toolCalls || [],
+      raw: result.raw || null,
+      provider: 'openrouter',
+      model: answered,
+      // OpenRouter fell back when a model other than the first one answered.
+      skipped: answered === list[0].model ? null : list[0].model
+    };
+  } catch (error) {
     if (signal?.aborted) {
       throw abortError();
     }
-
-    const timeout = AbortSignal.timeout(candidate.timeoutMs || TIMEOUT_MS);
-    const callSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-
-    try {
-      if (debug) {
-        console.log(`[JOEBOT DEBUG] Trying ${candidate.provider}/${candidate.model}`);
-      }
-
-      const result = await provider.generate({
-        model: candidate.model,
-        messages: finalMessages,
-        tools,
-        toolChoice,
-        onText: wrapped,
-        signal: callSignal
-      });
-
-      assertValidProviderResult(result, candidate.provider);
-
-      return {
-        reply: result.reply || '',
-        toolCalls: result.toolCalls || [],
-        raw: result.raw || null,
-        provider: candidate.provider,
-        model: candidate.model,
-        failures: [...failures]
-      };
-    } catch (error) {
-      if (signal?.aborted) {
-        throw abortError();
-      }
-
-      const message = timeout.aborted
-        ? `timed out after ${Math.round((candidate.timeoutMs || TIMEOUT_MS) / 1000)}s`
-        : String(error.message);
-      failures.push(`${candidate.provider}: ${message}`);
-
-      if (debug) {
-        console.log(`[JOEBOT DEBUG] ${candidate.provider}/${candidate.model} failed: ${error.message}`);
-      }
-
-      if (streamed && onReset) {
-        onReset();
-      }
+    if (streamed && onReset) {
+      onReset();
     }
+    const message = timeout.aborted
+      ? `OpenRouter did not answer within ${Math.round(TIMEOUT_MS / 1000)} seconds. Try again, or raise JOEBOT_TIMEOUT_MS.`
+      : String(error.message);
+    if (debug) {
+      console.log(`[JOEBOT DEBUG] OpenRouter failed: ${error.message}`);
+    }
+    const failure = new Error(message);
+    failure.code = 'MODEL_FAILED';
+    failure.status = error.status;
+    throw failure;
   }
+}
 
-  const missing = [...new Set(unconfigured)];
-  const detail = [...failures, ...(missing.length ? [`no key set for ${missing.join(', ')}`] : [])];
-  const error = new Error('All JOEBOT providers failed. ' + detail.join(' | '));
-  error.code = 'ALL_PROVIDERS_FAILED';
-  throw error;
+// Free model requests left today, through the router like every model call.
+export function quota(options) {
+  return openrouter.quota(options);
 }

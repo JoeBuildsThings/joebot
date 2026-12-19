@@ -6,7 +6,7 @@ import path from 'node:path';
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'joebot_web_'));
 process.env.JOEBOT_DATA_DIR = data;
-process.env.GROQ_API_KEY = 'test';
+process.env.OPENROUTER_API_KEY = 'test';
 
 const realFetch = globalThis.fetch;
 const {default: app} = await import('../server/index.js');
@@ -25,7 +25,7 @@ function call(route, options = {}) {
   return realFetch(base + route, {...options, headers: {'Content-Type': 'application/json'}});
 }
 
-test('status lists providers from models.js, in order', async () => {
+test('status lists the OpenRouter models from models.js, in order', async () => {
   const body = await (await call('/api/status')).json();
   assert.deepEqual(body.providers, listModels());
 });

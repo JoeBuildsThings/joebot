@@ -119,11 +119,11 @@ class Agent {
         throw error;
       }
       // A silent fallback hides why the chosen model was skipped, so say so once per request.
-      if (!fallbackNoted && result.failures?.length && this.onTool) {
+      if (!fallbackNoted && result.skipped && this.onTool) {
         fallbackNoted = true;
         await this.onTool({
           phase: 'note',
-          text: `Skipped ${result.failures.join('; ')}. Answered on ${result.provider} ${result.model} instead.`
+          text: `${result.skipped} was busy or unavailable, so ${result.model} answered.`
         });
       }
 

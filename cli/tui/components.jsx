@@ -3,7 +3,7 @@ import {Box, Text} from 'ink';
 import os from 'os';
 import fs from 'fs';
 import {g, ascii} from './glyphs.js';
-import {firstConfigured} from '../../server/config/models.js';
+import models from '../../server/config/models.js';
 
 const VERSION = (() => {
   try {
@@ -139,7 +139,7 @@ function Mascot() {
 }
 
 function HeaderText({room}) {
-  const first = firstConfigured();
+  const first = models.all[0];
   return (
     <Box flexDirection="column" width={room}>
       <Text>

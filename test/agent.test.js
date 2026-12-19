@@ -1,9 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-process.env.GROQ_API_KEY = 'test';
 process.env.OPENROUTER_API_KEY = 'test';
-delete process.env.PUTER_AUTH_TOKEN;
+process.env.OPENROUTER_API_KEY = 'test';
 
 const {default: Agent} = await import('../cli/agent.js');
 const keepAlive = setInterval(() => {}, 1000);

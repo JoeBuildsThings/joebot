@@ -151,13 +151,12 @@ app.post('/api/chats/:id/messages', async (req, res) => {
   } catch (error) {
     console.error('[JOEBOT] Chat error:', error.message);
 
-    if (error.code === 'ALL_PROVIDERS_FAILED') {
-      return res.status(503).json({
-        error: 'JOEBOT is temporarily unable to reach its AI providers.'
-      });
+    // Model failure messages are written for the user and carry no secrets.
+    if (error.code === 'MODEL_FAILED') {
+      return res.status(error.status === 429 ? 429 : 503).json({error: error.message});
     }
 
-    res.status(500).json({error: 'JOEBOT failed to generate a response.'});
+    res.status(500).json({error: 'JOEBOT could not answer. Check the terminal running the server for details.'});
   }
 });
 
