@@ -80,7 +80,7 @@ export async function resolveSafePath(inputPath) {
   const withinAllowedRoot = allowedRoots.some(root => isWithin(root, resolved));
 
   if (!withinAllowedRoot) {
-    throw new Error(projectRootProblem || 'Path is outside the allowed project and storage folders.');
+    throw new Error(projectRootProblem || 'That path is outside the allowed folders: the project folder, plus phone storage on Termux.');
   }
 
   const segments = resolved.split(path.sep);
@@ -89,7 +89,7 @@ export async function resolveSafePath(inputPath) {
   );
 
   if (hitsBlocked) {
-    throw new Error('That path is blocked for safety reasons.');
+    throw new Error('That path is blocked because it can hold secrets, like .env, .git or .ssh.');
   }
 
   return resolved;
@@ -106,7 +106,7 @@ export async function readTextFile(target, maxBytes = MAX_TEXT_BYTES) {
   }
   const buffer = await fs.readFile(target);
   if (buffer.subarray(0, 8192).includes(0)) {
-    throw new Error('File looks binary, not text.');
+    throw new Error('That file is binary, so it cannot be read as text.');
   }
   return buffer.toString('utf8');
 }
@@ -138,7 +138,7 @@ export async function writeFile(inputPath, content) {
   // O_NOFOLLOW refuses a symlink swapped in after the check above.
   const flags = constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW || 0);
   const handle = await fs.open(target, flags, 0o644).catch(error => {
-    throw error.code === 'ELOOP' ? new Error('Refusing to write through a symlink.') : error;
+    throw error.code === 'ELOOP' ? new Error('That path is a symlink, and JOEBOT does not write through symlinks.') : error;
   });
   try {
     await handle.writeFile(content, 'utf8');

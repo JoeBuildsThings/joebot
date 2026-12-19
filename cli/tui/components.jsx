@@ -37,44 +37,45 @@ export function useLayout() {
 }
 
 export const COMMANDS = [
-  ['/help', 'Commands and keys'],
-  ['/model', 'Pick a model: /model 2'],
-  ['/status', 'Model and context'],
-  ['/chats', 'Recent chats'],
-  ['/resume', 'Reopen: /resume 1'],
-  ['/new', 'Start a fresh chat'],
-  ['/tools', 'Tools and approvals'],
-  ['/permissions', 'Session approvals'],
+  ['/help', 'Show commands and keys'],
+  ['/model', 'List or reorder models'],
+  ['/usage', 'Show free requests left today'],
+  ['/status', 'Show model and context size'],
+  ['/chats', 'List recent chats'],
+  ['/resume', 'Reopen a chat: /resume 1'],
+  ['/new', 'Start a new chat'],
+  ['/tools', 'List tools and approvals'],
+  ['/permissions', 'List session approvals'],
   ['/revoke', 'Clear session approvals'],
-  ['/memory', 'Saved memories'],
-  ['/skills', 'Saved skills'],
-  ['/compact', 'Context size'],
-  ['/doctor', 'Diagnostics'],
-  ['/clear', 'Clear screen and chat'],
-  ['/exit', 'Quit']
+  ['/memory', 'List saved memories'],
+  ['/skills', 'List installed skills'],
+  ['/doctor', 'Check setup and keys'],
+  ['/clear', 'Clear screen, start fresh'],
+  ['/exit', 'Quit JOEBOT']
 ];
 
 // Every key is on a normal keyboard and on the Termux extra keys row
 // (ESC, CTRL, TAB, arrows, HOME, END). Nothing needs a function key.
 export const KEYS = [
   ['Enter', 'Send'],
-  ['Esc', 'Stop or clear input'],
-  ['Ctrl+C', 'Cancel, twice to quit'],
-  ['Up, Down', 'History or / menu'],
+  ['Esc', 'Stop the reply, or clear the line'],
+  ['Ctrl+C', 'Cancel; press twice to quit'],
+  ['Up, Down', 'Browse history or the / menu'],
   ['Tab', 'Complete a / command'],
-  ['Home, End', 'Line start or end'],
-  ['Ctrl+A, E', 'Line start or end'],
+  ['Home, End', 'Jump to line start or end'],
+  ['Ctrl+A, E', 'Jump to line start or end'],
   ['Ctrl+U', 'Clear the line'],
-  ['y a n d', 'once, session, no, all']
+  ['y, a, n', 'Approve once, for the session, or deny'],
+  ['d', 'Show the full command or file']
 ];
 
 export const APPROVAL_LABELS = {
-  once: 'Yes, once',
-  session: 'Yes, and do not ask again this session',
+  once: 'Yes, this time',
+  session: 'Yes, for the rest of this session',
   deny: 'No'
 };
 
-const SHORT_LABELS = {once: 'once', session: 'session', deny: 'no'};
+const SHORT_LABELS = {once: 'yes', session: 'session', deny: 'no'};
 
 export function clip(value, max) {
   const text = String(value ?? '').replace(/\s+/g, ' ').trim();
@@ -148,7 +149,7 @@ function HeaderText({room}) {
         </Text>
         <Text dimColor>{VERSION ? ` v${VERSION}` : ''}</Text>
       </Text>
-      <Text dimColor>{clip(`${first.provider} ${g.sep} ${first.model}`, room)}</Text>
+      <Text dimColor>{clip(`OpenRouter ${g.sep} ${first.model}`, room)}</Text>
       <Text dimColor>{clip(shortPath(process.cwd()), room)}</Text>
     </Box>
   );
@@ -168,7 +169,7 @@ export function Welcome() {
           </Box>
         </Box>
         <Text> </Text>
-        <Text dimColor>{clip(`At your service, sir. /help for keys`, width)}</Text>
+        <Text dimColor>{clip(`At your service, sir. Type / for commands.`, width)}</Text>
       </Box>
     );
   }
@@ -182,7 +183,7 @@ export function Welcome() {
           <HeaderText room={box - sprite - 9} />
         </Box>
       </Box>
-      <Text dimColor>{`  At your service, sir. / for commands ${g.sep} /help for keys`}</Text>
+      <Text dimColor>{`  At your service, sir. Type / for commands, or /help for keys.`}</Text>
     </Box>
   );
 }
@@ -605,7 +606,7 @@ function ApprovalBody({approval, showDetail}) {
           {line || ' '}
         </Text>
       ))}
-      {more > 0 ? <Text dimColor>{`[${more} more lines, press d to show all]`}</Text> : null}
+      {more > 0 ? <Text dimColor>{`${more} more lines. Press d to see them all.`}</Text> : null}
     </Box>
   );
 }
@@ -635,7 +636,7 @@ export function ApprovalCard({approval, decisions, choice, showDetail}) {
         </Text>
       ))}
       <Text dimColor>
-        {`enter select ${g.sep} y once${decisions.includes('session') ? ` ${g.sep} a session` : ''} ${g.sep} n deny ${g.sep} d show all`}
+        {`enter choose ${g.sep} y yes${decisions.includes('session') ? ` ${g.sep} a session` : ''} ${g.sep} n no ${g.sep} d details`}
       </Text>
     </Box>
   );
@@ -738,7 +739,7 @@ export function Rule() {
 export function Footer({status, approval, notice}) {
   const {compact, width} = useLayout();
   const hint = approval
-    ? `enter select ${g.sep} esc deny`
+    ? `enter choose ${g.sep} esc deny`
     : compact
       ? `/ cmds ${g.sep} esc stop ${g.sep} ^C twice quits`
       : `/ for commands ${g.sep} esc to stop ${g.sep} ctrl+c twice to quit`;

@@ -4,7 +4,7 @@ import {listSkills} from '../../server/ai/skills.js';
 import {listSessions, loadSession, saveSession, newSessionId, ago} from '../sessions.js';
 import {sessionKey, decisionsFor} from '../approvals.js';
 import {g} from './glyphs.js';
-import {platformName} from '../../server/platform.js';
+import {platformName, asciiOnly, dumbTerminal, projectRootProblem} from '../../server/platform.js';
 
 import {
   COMMANDS,
@@ -481,8 +481,8 @@ function App() {
                   (s, i) =>
                     `${String(i + 1).padStart(2)}. ${s.title} (${ago(s.updated)}, ${s.count} turns${s.source === 'web' ? ', web' : ''})`
                 )
-                .join('\n') + '\n\nGo back to one with /resume 1'
-            : 'No saved chats yet. They save automatically after each reply.'
+                .join('\n') + '\n\nReopen one with /resume 1.'
+            : 'No saved chats yet. Each chat saves after every reply.'
         );
         return;
       }
@@ -494,16 +494,16 @@ function App() {
           : list.find(s => arg && s.id.startsWith(arg));
         const target = agentRef.current;
         if (!pick) {
-          say(command, 'Pick one from /chats, like /resume 1');
+          say(command, 'Choose a chat number from /chats, for example /resume 1.');
           return;
         }
         if (!target) {
-          say(command, 'Agent is still starting. Try again in a moment.');
+          say(command, 'Still starting up. Try again in a second.');
           return;
         }
         const data = loadSession(pick.id);
         if (!data) {
-          say(command, 'That chat could not be read.');
+          say(command, 'That chat file is missing or damaged, so it cannot be opened.');
           return;
         }
         process.stdout.write('\x1b[2J\x1b[3J\x1b[H');
@@ -528,39 +528,54 @@ function App() {
         const list = listModels();
         const target = agentRef.current;
         if (!target) {
-          say(command, 'Agent is still starting. Try again in a moment.');
+          say(command, 'Still starting up. Try again in a second.');
           return;
         }
         if (!arg) {
           const pinned = target.preferred;
-          const rows = list.map((item, i) => {
-            const marks = [
-              pinned && pinned.provider === item.provider && pinned.model === item.model ? 'first' : null,
-              meta.provider === item.provider && meta.model === item.model ? 'last reply' : null
-            ].filter(Boolean);
-            return `${String(i + 1).padStart(2)}. ${item.provider} ${item.model}${marks.length ? `  (${marks.join(', ')})` : ''}`;
+          const order = pinned ? [pinned, ...list.filter(item => item.model !== pinned.model)] : list;
+          const rows = order.map((item, i) => {
+            const mark = meta.model === item.model ? '  (answered last)' : '';
+            return `${String(i + 1).padStart(2)}. ${item.model}${mark}`;
           });
           say(
             command,
-            `${rows.join('\n')}\n\nOrder: ${pinned ? `${pinned.provider} first, then the rest` : 'automatic, top to bottom'}.\nPick one with /model 2 or /model groq. /model auto restores the order.`
+            `Free OpenRouter models, tried top to bottom:\n${rows.join('\n')}\n\n` +
+              'Put one first with /model 2. Restore the default order with /model auto.\n' +
+              'Change the list with OPENROUTER_MODEL and OPENROUTER_FALLBACKS in .env.'
           );
           return;
         }
         if (arg.toLowerCase() === 'auto') {
           target.preferred = null;
-          say(command, 'Back to the automatic order.');
+          say(command, 'Default model order restored.');
           return;
         }
-        const pick = /^\d+$/.test(arg)
-          ? list[Number(arg) - 1]
-          : list.find(item => item.provider === arg.toLowerCase() || item.model === arg);
+        const pick = /^\d+$/.test(arg) ? list[Number(arg) - 1] : list.find(item => item.model === arg);
         if (!pick) {
-          say(command, `No model matches ${arg}. Type /model to see the list.`);
+          say(command, `No model matches "${arg}". Type /model to see the list.`);
           return;
         }
         target.preferred = pick;
         setMeta({provider: pick.provider, model: pick.model});
-        say(command, `Using ${pick.provider} ${pick.model} first. The others stay as fallback.`);
+        say(command, `${pick.model} now goes first. The others stay as fallbacks.`);
+        return;
+      }
+
+      case '/usage': {
+        try {
+          const {quota} = await import('../../server/ai/router.js');
+          const daily = await quota({signal: AbortSignal.timeout(15000)});
+          say(
+            command,
+            daily
+              ? `Free requests today: ${daily.used} used, ${daily.remaining} left of ${daily.limit}.\n` +
+                  'The count resets at 00:00 UTC. Each step of a task, including every tool call, uses one request.'
+              : 'OpenRouter does not apply the free daily limit to this key.'
+          );
+        } catch (error) {
+          say(command, `Could not check usage: ${error.message}`);
+        }
         return;
       }
 
@@ -570,7 +585,7 @@ function App() {
           command,
           list.length
             ? list.map(s => s.name.padEnd(16) + ' ' + s.source + '  ' + s.description).join('\n')
-            : 'No skills yet.'
+            : 'No skills installed. Ask JOEBOT to save one, or add a folder with a SKILL.md under skills/.'
         );
         return;
       }
@@ -578,20 +593,19 @@ function App() {
       case '/help':
         say(
           command,
-          'Commands\n' +
-            COMMANDS.map(([name, text]) => `${name.padEnd(13)} ${text}`).join('\n') +
-            '\n\nKeys\n' +
-            KEYS.map(([name, text]) => `${name.padEnd(13)} ${text}`).join('\n')
+          '**Commands**\n' +
+            COMMANDS.map(([name, text]) => `\`${name}\` ${text}`).join('\n') +
+            '\n\n**Keys**\n' +
+            KEYS.map(([name, text]) => `\`${name}\` ${text}`).join('\n')
         );
         return;
 
       case '/status':
         say(
           command,
-          `Agent: ${agent ? 'connected' : 'loading'}\n` +
-            `Provider: ${meta.provider || 'auto'}\n` +
-            `Model: ${meta.model || 'auto'}\n` +
-            `Context: about ${formatTokens(agent?.getContextTokens?.() || 0)} tokens in ${agent?.getContextSize?.() || 0} messages`
+          `Model: ${meta.model || 'none yet, send a message first'}\n` +
+            `Provider: OpenRouter, free models only\n` +
+            `Context: about ${formatTokens(agent?.getContextTokens?.() || 0)} tokens in ${agent?.getContextSize?.() || 0} messages. Older turns are trimmed automatically.`
         );
         return;
 
@@ -602,54 +616,55 @@ function App() {
           const registry = module.tools || {};
           const rows = Object.entries(registry).map(
             ([name, tool]) =>
-              `${name.padEnd(16)} ${tool.requiresApproval ? 'approval required' : 'automatic'}`
+              `${name.padEnd(16)} ${tool.requiresApproval ? 'asks first' : 'runs without asking'}`
           );
-          let reply = rows.length ? rows.join('\n') : 'No tools registered.';
+          let reply = rows.length ? rows.join('\n') : 'No tools are available.';
           if (command === '/permissions') {
             const allowed = [...session.current];
-            reply += '\n\nSession approvals:\n' + (allowed.length ? allowed.join('\n') : 'none');
+            reply += '\n\nApproved for this session:\n' + (allowed.length ? allowed.join('\n') : 'nothing yet');
           }
           say(command, reply);
         } catch (error) {
-          say(command, `Unable to load tool registry: ${error.message}`);
+          say(command, `Could not load the tool list: ${error.message}`);
         }
         return;
 
       case '/revoke':
         session.current.clear();
-        say(command, 'Session approvals cleared.');
+        say(command, 'Session approvals cleared. Every tool will ask again.');
         return;
 
       case '/memory':
         try {
           const module = await import('../../server/ai/profileMemory.js');
           const memories = module.getMemories ? module.getMemories() : [];
-          say(command, memories.length ? memories.map(item => `• ${item}`).join('\n') : 'No saved memories yet.');
+          say(command, memories.length ? memories.map(item => `${g.bullet} ${item}`).join('\n') : 'No saved memories. Say "remember that ..." and JOEBOT will keep it.');
         } catch (error) {
-          say(command, `Unable to read the memory module: ${error.message}`);
+          say(command, `Could not read saved memories: ${error.message}`);
         }
         return;
 
-      case '/compact':
+      case '/doctor': {
+        const has = name => Boolean(process.env[name]);
+        const cols = process.stdout.columns || 0;
+        const rows = process.stdout.rows || 0;
         say(
           command,
-          `History is trimmed automatically to each provider's budget.\nCurrent context: about ${formatTokens(agent?.getContextTokens?.() || 0)} tokens in ${agent?.getContextSize?.() || 0} messages.`
+          [
+            `Node: ${process.versions.node}, on ${platformName}`,
+            has('OPENROUTER_API_KEY') ? 'OpenRouter key: set' : 'OpenRouter key: missing. JOEBOT cannot answer until OPENROUTER_API_KEY is in .env.',
+            has('TAVILY_API_KEY') ? 'Web search: on' : 'Web search: off. Add TAVILY_API_KEY to .env to turn it on.',
+            has('COMPOSIO_API_KEY') ? 'App actions: on' : 'App actions: off. Add COMPOSIO_API_KEY to .env to turn them on.',
+            projectRootProblem ? `File tools: off. ${projectRootProblem}` : `File tools: on, limited to ${process.cwd()}`,
+            `Terminal: ${cols} by ${rows}, ${dumbTerminal ? 'dumb' : process.env.NO_COLOR ? 'no colour' : 'colour'}, ${asciiOnly ? 'ASCII' : 'Unicode'}`,
+            `Approvals this session: ${session.current.size}`
+          ].join('\n')
         );
         return;
-
-      case '/doctor':
-        say(
-          command,
-          `Agent: ${agent ? 'loaded' : 'not loaded'}\n` +
-            `Platform: ${platformName}\n` +
-            `Provider: ${meta.provider || 'none yet'}\n` +
-            `Model: ${meta.model || 'none yet'}\n` +
-            `Session approvals: ${session.current.size}`
-        );
-        return;
+      }
 
       default:
-        say(command, `Unknown command: ${command}. Type / for commands.`);
+        say(command, `Unknown command ${command}. Type /help to see every command.`);
     }
   }
 
@@ -684,8 +699,8 @@ function App() {
       say(
         text,
         loadError
-          ? `The agent failed to load, so I cannot answer: ${loadError}. Fix that and restart JOEBOT.`
-          : 'Agent is still starting. Try again in a moment.'
+          ? `JOEBOT could not start its agent: ${loadError}. Fix that, then restart JOEBOT.`
+          : 'Still starting up. Try again in a second.'
       );
       return;
     }
@@ -704,9 +719,9 @@ function App() {
         provider: result.provider || previous.provider,
         model: result.model || previous.model
       }));
-      reply = result.reply || 'No response returned.';
+      reply = result.reply || 'The model sent an empty reply. Try again, or switch model with /model.';
     } catch (error) {
-      reply = `Agent error: ${error.message}`;
+      reply = error.name === 'AbortError' ? 'Stopped.' : `Could not finish: ${error.message}`;
     } finally {
       dirty.current = true;
       setItems(previous => [...previous, {id, input: text, events: events.current, reply}]);
@@ -720,8 +735,7 @@ function App() {
 
   const tokens = agent?.getContextTokens?.() || 0;
   const status = [
-    meta.provider || 'auto',
-    meta.model ? (layout.compact ? meta.model.split('/').pop() : meta.model) : null,
+    meta.model ? (layout.compact ? meta.model.split('/').pop() : meta.model) : 'OpenRouter',
     tokens ? `${formatTokens(tokens)} ctx` : null
   ]
     .filter(Boolean)
@@ -748,7 +762,7 @@ function App() {
           text={editor.text}
           cursor={editor.cursor}
           active={!approval}
-          placeholder={busy ? 'Working. Type ahead, esc to stop' : 'Message JOEBOT'}
+          placeholder={busy ? 'Working. Type ahead, or press Esc to stop' : 'Message JOEBOT'}
         />
 
         {!approval ? <CommandMenu matches={matches} selected={selected} /> : null}

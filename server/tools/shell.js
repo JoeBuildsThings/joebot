@@ -83,7 +83,7 @@ export function touchesOutsideProject(
 export function runCommand(command, signal) {
   return new Promise((resolve, reject) => {
     if (typeof command !== 'string' || !command.trim()) {
-      reject(new Error('Command is required'));
+      reject(new Error('No command was given.'));
       return;
     }
 
@@ -93,14 +93,14 @@ export function runCommand(command, signal) {
     }
 
     if (isBlocked(command)) {
-      reject(new Error('This command is blocked for safety reasons.'));
+      reject(new Error('That command is blocked because it can damage the system or expose secrets.'));
       return;
     }
 
     if (touchesOutsideProject(command)) {
       reject(
         new Error(
-          'This command appears to reference a path outside the project directory and was not run. If this is intentional, phrase the command without an explicit outside path and confirm with Joe first.'
+          'That command points at a path outside the project folder, so it did not run. Confirm with Joe before working outside the project.'
         )
       );
       return;
@@ -132,7 +132,7 @@ export function runCommand(command, signal) {
         }
 
         if (error && error.killed) {
-          reject(new Error(`Command timed out after ${TIMEOUT_MS}ms`));
+          reject(new Error(`The command was stopped after ${Math.round(TIMEOUT_MS / 1000)} seconds without finishing.`));
           return;
         }
 

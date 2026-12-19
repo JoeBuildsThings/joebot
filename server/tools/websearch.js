@@ -6,11 +6,11 @@ export async function searchWeb(modelQuery) {
   const apiKey = process.env.TAVILY_API_KEY;
 
   if (!apiKey) {
-    throw new Error('Tavily API key is missing');
+    throw new Error('TAVILY_API_KEY is not set, so web search is off. Get a free key at tavily.com and add it to .env.');
   }
 
   if (typeof query !== 'string' || !query.trim()) {
-    throw new Error('A search query is required');
+    throw new Error('No search query was given.');
   }
 
   const reused = cachedSearch(query);
@@ -32,7 +32,7 @@ export async function searchWeb(modelQuery) {
   const data = await response.json();
 
   if (!response.ok) {
-    throw new Error(data?.error || `Tavily request failed with status ${response.status}`);
+    throw new Error(`Web search failed (Tavily status ${response.status})${data?.error ? `: ${data.error}` : '.'}`);
   }
 
   const results = (data.results || []).map(item => ({
