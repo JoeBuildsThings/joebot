@@ -1,8 +1,7 @@
 import './nodecheck.js';
+import './env.js';
 import {platformName} from './platform.js';
 import {setLastUserText} from './tools/exactquery.js';
-import dotenv from 'dotenv';
-dotenv.config({quiet: true});
 
 import express from 'express';
 import path from 'path';

@@ -1,29 +1,27 @@
 {
   "name": "joebot",
   "version": "1.0.0",
-  "description": "Terminal AI agent with tool calling, approval gated file and shell access, web search and multi provider fallback.",
-  "main": "index.js",
+  "description": "A personal AI assistant for the terminal, on free OpenRouter models. Approval gated file and shell tools, web search, and the same code on Android (Termux) and laptops.",
+  "main": "server/index.js",
   "scripts": {
     "test": "node test/run.mjs",
     "models": "node scripts/models.mjs",
     "start": "node server/index.js",
-    "dev": "nodemon server/index.js"
+    "dev": "node --watch server/index.js"
   },
   "keywords": [
+    "ai-assistant",
     "ai-agent",
     "llm",
     "tool-calling",
     "cli",
     "terminal",
-    "nodejs",
-    "termux",
+    "tui",
     "ink",
-    "grok",
-    "xai",
-    "groq",
+    "termux",
+    "android",
     "openrouter",
-    "gemini",
-    "composio"
+    "free-models"
   ],
   "author": "Adebiyi Joseph Ayomide",
   "license": "ISC",
@@ -33,16 +31,9 @@
   },
   "dependencies": {
     "@composio/core": "^0.19.0",
-    "@heyputer/puter.js": "^2.6.3",
-    "@inkjs/ui": "^2.0.0",
-    "cors": "^2.8.6",
-    "dotenv": "^17.4.2",
     "express": "^5.2.1",
     "ink": "^7.1.1",
-    "react": "^19.2.8"
-  },
-  "devDependencies": {
-    "nodemon": "^3.1.14",
+    "react": "^19.2.8",
     "tsx": "^4.23.13"
   },
   "bin": {
