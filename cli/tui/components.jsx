@@ -87,6 +87,11 @@ export function shortPath(target) {
   return target === home ? '~' : target.startsWith(home + '/') ? '~' + target.slice(home.length) : target;
 }
 
+// 1 entry, 2 entries: summaries read as plain English.
+export function count(n, one, many = `${one}s`) {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
 export function formatTokens(count) {
   return count >= 1000 ? `${(count / 1000).toFixed(1)}k` : String(count);
 }
@@ -188,11 +193,46 @@ export function Welcome() {
   );
 }
 
+// Word wrap with a hanging indent, so a long message stays lined up under
+// its first word instead of running back to column 0 on narrow screens.
+export function bandLines(text, width) {
+  const lead = ` ${g.prompt} `;
+  const room = Math.max(8, width - lead.length - 1);
+  const rows = [];
+  let row = '';
+  for (let word of String(text).replace(/\s+/g, ' ').trim().split(' ')) {
+    while (word.length > room) {
+      if (row) {
+        rows.push(row);
+        row = '';
+      }
+      rows.push(word.slice(0, room));
+      word = word.slice(room);
+    }
+    if (!row) {
+      row = word;
+    } else if (row.length + 1 + word.length <= room) {
+      row += ' ' + word;
+    } else {
+      rows.push(row);
+      row = word;
+    }
+  }
+  rows.push(row);
+  return rows.map((line, i) => ((i ? ' '.repeat(lead.length) : lead) + line).padEnd(width));
+}
+
 export function Band({text}) {
   const {width} = useLayout();
-  const line = ` ${g.prompt} ${String(text).replace(/\s+/g, ' ')} `;
-  const size = Math.ceil(line.length / width) * width;
-  return <Text backgroundColor={BAND}>{line.padEnd(size)}</Text>;
+  return (
+    <Box flexDirection="column">
+      {bandLines(text, width).map((line, i) => (
+        <Text key={i} backgroundColor={BAND}>
+          {line}
+        </Text>
+      ))}
+    </Box>
+  );
 }
 
 function firstList(result) {
@@ -232,13 +272,13 @@ function summarize(event) {
   const text = textOf(result);
   switch (event.tool) {
     case 'read_file':
-      return text ? `Read ${text.split('\n').length} lines` : 'Read';
+      return text ? `Read ${count(text.split('\n').length, 'line')}` : 'Read';
     case 'list_files':
-      return list ? `${list.length} entries` : 'Listed';
+      return list ? count(list.length, 'entry', 'entries') : 'Listed';
     case 'search_code':
-      return list ? `${list.length} matches` : 'Searched';
+      return list ? count(list.length, 'match', 'matches') : 'Searched';
     case 'web_search':
-      return list ? `${list.length} results` : 'Searched';
+      return list ? count(list.length, 'result') : 'Searched';
     case 'write_file':
       return 'Written';
     case 'run_command': {
