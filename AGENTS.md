@@ -21,7 +21,6 @@ joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling a
 - server/ai/router.js is the single entry point for model calls. Never call a provider file directly from elsewhere.
 - server/ai/providers/openrouter.js must return {reply, toolCalls, raw, model} or throw an Error whose message is ready to show the user.
 - Tool schemas are defined once in server/tools/index.js in OpenAI function calling format, which OpenRouter accepts as is.
-- Composio tools only fire when the user explicitly requests them, this is enforced through the use_composio tool description, not a separate gate. Do not make Composio automatic without an explicit decision to change this.
 - Filesystem access is sandboxed. Do not widen file or shell access without an explicit instruction, and log the change in this file when it happens.
 
 ## Known constraints in progress
@@ -37,3 +36,4 @@ joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling a
 ## Change log
 
 - 2026-12-19: xAI Grok, Groq, Gemini and Puter providers removed at the owner's request. OpenRouter is the only provider. npm run providers became npm run models.
+- 2026-12-19: Composio app actions removed at the owner's request. Tavily web search is the only outside service besides OpenRouter.

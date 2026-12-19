@@ -3,7 +3,6 @@ import {fileToolScope, pathExample} from '../platform.js';
 import {searchCode} from './search.js';
 import {runCommand} from './shell.js';
 import {searchWeb} from './websearch.js';
-import {searchComposioAction, executeComposioAction} from './composio.js';
 import {addMemory, removeMemory} from '../ai/profileMemory.js';
 import {getSkill, saveSkill} from '../ai/skills.js';
 
@@ -93,24 +92,6 @@ export const tools = {
       additionalProperties: false
     },
     execute: ({query}) => searchWeb(query)
-  },
-
-  use_composio: {
-    description: 'Only use this tool when the user explicitly says to use Composio, or names a connected app or service by name such as Gmail, GitHub, Slack, Calendar, or similar. Do not use this for local files, project code, or general web search. Call it first with request and app to see matching actions and their parameters, then call it again with action and arguments_json to run one. Running an action asks Joe for approval.',
-    requiresApproval: args => Boolean(args?.action),
-    parameters: {
-      type: 'object',
-      properties: {
-        request: {type: 'string', description: 'What the user wants done, in plain words.'},
-        app: {type: 'string', description: 'The app or service named by the user, if any, such as gmail or github.'},
-        action: {type: 'string', description: 'Slug of the action to run, from the first call. Leave out to search.'},
-        arguments_json: {type: 'string', description: 'JSON object of arguments for the action, matching its parameters.'}
-      },
-      required: ['request'],
-      additionalProperties: false
-    },
-    execute: ({request, app, action, arguments_json}) =>
-      action ? executeComposioAction(action, arguments_json) : searchComposioAction(request, app)
   },
 
   use_skill: {

@@ -654,7 +654,6 @@ function App() {
             `Node: ${process.versions.node}, on ${platformName}`,
             has('OPENROUTER_API_KEY') ? 'OpenRouter key: set' : 'OpenRouter key: missing. JOEBOT cannot answer until OPENROUTER_API_KEY is in .env.',
             has('TAVILY_API_KEY') ? 'Web search: on' : 'Web search: off. Add TAVILY_API_KEY to .env to turn it on.',
-            has('COMPOSIO_API_KEY') ? 'App actions: on' : 'App actions: off. Add COMPOSIO_API_KEY to .env to turn them on.',
             projectRootProblem ? `File tools: off. ${projectRootProblem}` : `File tools: on, limited to ${process.cwd()}`,
             `Terminal: ${cols} by ${rows}, ${dumbTerminal ? 'dumb' : process.env.NO_COLOR ? 'no colour' : 'colour'}, ${asciiOnly ? 'ASCII' : 'Unicode'}`,
             `Approvals this session: ${session.current.size}`

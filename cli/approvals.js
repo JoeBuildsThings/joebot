@@ -22,7 +22,7 @@ export function sessionKey(request) {
     return target ? `write_file:${target}` : null;
   }
 
-  if (tool === 'save_skill' || tool === 'use_composio') {
+  if (tool === 'save_skill') {
     return null;
   }
 

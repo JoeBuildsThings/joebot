@@ -32,7 +32,7 @@ A personal AI assistant for the terminal. JOEBOT talks like a person, reads and 
 
 * **Conversation first.** It answers everyday questions in plain sentences, and switches to tools only when you are working on code, files or commands.
 * **Tool calling agent.** The model chooses tools, JOEBOT runs them and feeds the results back, for up to 8 steps per message.
-* **Approval before change.** Reading and searching run on their own. Writing a file, running a command or acting in a connected app waits for a keypress on an approval card.
+* **Approval before change.** Reading and searching run on their own. Writing a file or running a command waits for a keypress on an approval card.
 * **Free by design.** Only OpenRouter models whose ids end in `:free` are allowed. JOEBOT refuses paid ids before it sends anything.
 * **Automatic failover.** Up to three free models are sent with every request, and OpenRouter switches to the next one when a model is busy or down.
 * **One codebase, any screen.** The layout adapts from a 40 column phone to a wide laptop terminal, falls back to ASCII on limited terminals, and respects `NO_COLOR`.
@@ -47,7 +47,7 @@ A personal AI assistant for the terminal. JOEBOT talks like a person, reads and 
 | Phone | Android with [Termux](https://termux.dev) from F-Droid or GitHub |
 | Laptop | Linux, macOS or Windows; 4 GB of RAM is enough |
 
-Tavily (web search) and Composio (app actions) are optional.
+Tavily (web search) is optional.
 
 ## Installation
 
@@ -107,7 +107,6 @@ All settings live in `.env` in the JOEBOT folder. See [`.env.example`](.env.exam
 | `OPENROUTER_MODEL` | No | Replaces the first model. Must end in `:free`. |
 | `OPENROUTER_FALLBACKS` | No | Comma separated fallback models, up to two. Set it empty for none. |
 | `TAVILY_API_KEY` | No | Turns on web search. |
-| `COMPOSIO_API_KEY`, `COMPOSIO_USER_ID` | No | Turn on actions in connected apps such as Gmail or GitHub. |
 | `JOEBOT_TIMEOUT_MS` | No | How long to wait for a reply. Default 90000. |
 | `JOEBOT_INPUT_TOKENS` | No | Largest prompt sent per request. Default 60000. |
 | `JOEBOT_ASCII` | No | Set to `1` to force plain ASCII drawing. |
@@ -173,7 +172,7 @@ Then open http://127.0.0.1:8765. It is chat only: it sends no tools to the model
             │   ^
             v   │
           tools ── reads run on their own
-                ── writes, commands and app actions wait for your approval
+                ── writes and commands wait for your approval
 ```
 
 1. Your message goes to the agent loop (`cli/agent.js`) with the tool definitions.
@@ -186,7 +185,7 @@ Then open http://127.0.0.1:8765. It is chat only: it sends no tools to the model
 | `bin/` | The `joebot` launcher |
 | `cli/` | Agent loop, approvals, saved chats, and the Ink terminal interface |
 | `server/ai/` | Router, OpenRouter client, personality, memory, skills |
-| `server/tools/` | File, search, shell, web search and Composio tools |
+| `server/tools/` | File, search, shell and web search tools |
 | `server/config/models.js` | The model list |
 | `server/index.js`, `public/` | The local web app |
 

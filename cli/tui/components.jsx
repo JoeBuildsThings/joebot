@@ -119,8 +119,6 @@ export function toolLabel(tool, args, max = 50) {
       return `Skill(${clip(a.name, max)})`;
     case 'save_skill':
       return `Save skill(${clip(a.name, max)})`;
-    case 'use_composio':
-      return `Composio(${clip(a.action || a.request, max)})`;
     case 'remember':
       return 'Remember';
     case 'forget':
