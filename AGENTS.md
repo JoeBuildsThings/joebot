@@ -36,4 +36,4 @@ joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling a
 
 ## Change log
 
-- 2026-12-19: Groq, Gemini and Puter providers removed at the owner's request. OpenRouter is the only provider.
+- 2026-12-19: xAI Grok, Groq, Gemini and Puter providers removed at the owner's request. OpenRouter is the only provider. npm run providers became npm run models.

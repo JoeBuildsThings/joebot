@@ -1,166 +1,238 @@
-<div align="center">
+# JOEBOT
 
-<img src="assets/banner.svg" alt="JOEBOT, a terminal AI agent with tool calling" width="100%"/>
+[![Tests](https://github.com/JoeBuildsThings/joebot/actions/workflows/test.yml/badge.svg)](https://github.com/JoeBuildsThings/joebot/actions/workflows/test.yml)
+![Node](https://img.shields.io/badge/node-%E2%89%A520.12-339933)
+![Platforms](https://img.shields.io/badge/runs%20on-Android%20(Termux)%20%7C%20Linux%20%7C%20macOS%20%7C%20Windows-4D9DFF)
+[![License: ISC](https://img.shields.io/badge/license-ISC-blue)](LICENSE)
 
-<p>
-  <img src="https://img.shields.io/badge/Node.js-339933?style=for-the-badge&logo=node.js&logoColor=white" alt="Node.js"/>
-  <img src="https://img.shields.io/badge/JavaScript-F7DF1E?style=for-the-badge&logo=javascript&logoColor=black" alt="JavaScript"/>
-  <img src="https://img.shields.io/badge/Ink-4D9DFF?style=for-the-badge&logo=react&logoColor=white" alt="Ink terminal interface"/>
-  <img src="https://img.shields.io/badge/Powered_by-Grok-000000?style=for-the-badge&logo=x&logoColor=white" alt="Powered by xAI Grok"/>
-  <img src="https://img.shields.io/badge/Status-Active_development-2EE6E6?style=for-the-badge" alt="Status: active development"/>
+A personal AI assistant for the terminal. JOEBOT talks like a person, reads and searches your code, runs shell commands when you approve them, and searches the web. It runs on free OpenRouter models, and the same code runs on an Android phone in Termux and on a laptop.
+
+<p align="center">
+  <img src="assets/screenshot.png" alt="JOEBOT in a laptop terminal: it lists the test folder with a tool and answers" width="72%">
+  &nbsp;
+  <img src="assets/screenshot-phone.png" alt="JOEBOT on a 46 column phone screen: it searches the code and answers" width="25%">
 </p>
+<p align="center"><sub>Real sessions, captured at laptop width (84 columns) and phone width (46 columns).</sub></p>
 
-</div>
+## Contents
 
-# JOEBOT: terminal AI agent with tool calling
+* [Features](#features)
+* [Requirements](#requirements)
+* [Installation](#installation)
+* [Configuration](#configuration)
+* [Usage](#usage)
+* [How it works](#how-it-works)
+* [Security](#security)
+* [Free tier limits](#free-tier-limits)
+* [Troubleshooting](#troubleshooting)
+* [Development](#development)
+* [License](#license)
 
-JOEBOT is a personal AI agent for the terminal. It reads and searches your code, runs shell commands, searches the live web and remembers what you tell it, and it asks before it changes anything. It runs in Termux on Android, routes across several AI providers, and also ships a local web app.
+## Features
 
-<img src="assets/divider.svg" width="100%" alt=""/>
+* **Conversation first.** It answers everyday questions in plain sentences, and switches to tools only when you are working on code, files or commands.
+* **Tool calling agent.** The model chooses tools, JOEBOT runs them and feeds the results back, for up to 8 steps per message.
+* **Approval before change.** Reading and searching run on their own. Writing a file, running a command or acting in a connected app waits for a keypress on an approval card.
+* **Free by design.** Only OpenRouter models whose ids end in `:free` are allowed. JOEBOT refuses paid ids before it sends anything.
+* **Automatic failover.** Up to three free models are sent with every request, and OpenRouter switches to the next one when a model is busy or down.
+* **One codebase, any screen.** The layout adapts from a 40 column phone to a wide laptop terminal, falls back to ASCII on limited terminals, and respects `NO_COLOR`.
+* **Memory and saved chats.** It remembers what you ask it to, and every chat can be reopened with `/resume`.
 
-## See it work
+## Requirements
 
-<img src="assets/demo.svg" alt="Animated illustration of a JOEBOT session with an approval card before a file is written" width="100%"/>
+| | Minimum |
+|---|---|
+| Node.js | 20.12 or newer (22 recommended) |
+| OpenRouter | A free account and API key |
+| Phone | Android with [Termux](https://termux.dev) from F-Droid or GitHub |
+| Laptop | Linux, macOS or Windows; 4 GB of RAM is enough |
 
-*An illustrated session, not a recording. Real replies depend on the model that answers.*
+Tavily (web search) and Composio (app actions) are optional.
 
-<img src="assets/divider.svg" width="100%" alt=""/>
+## Installation
 
-## Why it is different
+**1. Install Node.js**
 
-* **Real tool calling.** The model picks tools, the agent loop runs them and feeds the results back, up to 8 steps per request.
-* **Safe by default.** Reads and searches run on their own. Writes, shell commands and Composio actions stop at an approval card that waits for your keypress.
-* **Grok first.** xAI Grok is the primary model, with `grok-build-0.1`, xAI's agentic coding model, as the default. It runs the full tool calling loop, streamed, through xAI's API. Grok can also be reached through Puter.
-* **Provider fallback.** Providers are tried in the order set in `server/config/models.js` (xAI Grok, then Groq, OpenRouter, Gemini and Puter), so a rate limit on one does not end your session. Providers with no key are skipped, and if the model you picked fails, the chat says why and names the model that answered. Type `/model` to see or change the order.
-* **Honest reporting.** The core prompt requires JOEBOT to report only what it observed, and to lead with any failure.
-* **Personal memory.** Tell it a preference and it keeps it. Tell it to forget and it is gone.
-* **Two interfaces.** The terminal interface, built with Ink, has the full agent: tools, approvals, saved chats. The local web app is plain chat with history and no tools yet.
-
-<img src="assets/divider.svg" width="100%" alt=""/>
-
-## Tools
-
-* `read_file`, `list_files` and `search_code` work inside the project and allowed storage folders. Automatic.
-* `web_search` uses Tavily with the exact words you typed. A second search in the same turn reuses the first result. Automatic.
-* `remember` and `forget` manage personal memory. Automatic.
-* `write_file` creates or changes a file. Needs approval.
-* `run_command` runs a shell command. Needs approval.
-* `use_composio` finds actions in connected apps such as Gmail or GitHub, and only when you ask for it by name. Running one needs approval.
-
-<img src="assets/divider.svg" width="100%" alt=""/>
-
-## Safety model
-
-* **Approval card.** Typing yes in chat does not count. Only the keypress on the card does, and the card always shows the full command. "Yes for this session" covers only that exact command or file, and is never offered for chained commands.
-* **File sandbox.** Access is limited to the folder you start JOEBOT in, plus phone storage on Termux. Starting in your home folder turns file and shell tools off. Symlinks are resolved and broken ones refused, and every `.env` file, `.git`, `.ssh`, `node_modules` and `.git-credentials` are blocked. Huge and binary files are not read.
-* **Shell guard.** Commands run without any environment variable named like a key, token or password, so they cannot leak your API keys. Paths outside the project are rejected, commands time out after 30 seconds, and output is capped at 8000 characters.
-* **Context budget.** Tool results are cut to their head and tail before they enter history, and history is trimmed to each provider's token budget with a note listing what was dropped, which keeps small free tiers working.
-
-<img src="assets/divider.svg" width="100%" alt=""/>
-
-## How it works
-
-<img src="assets/flow.svg" alt="JOEBOT architecture: you, agent loop, approval gate, tools, router and AI providers" width="100%"/>
-
-1. You send a message from the terminal.
-2. The agent loop sends the conversation and the tool definitions to the router.
-3. The router tries the providers in order and returns either a reply or tool calls.
-4. Safe tools run immediately. Risky tools wait at the approval gate.
-5. Results go back to the model, and the loop repeats until it has a final answer or reaches 8 steps.
-
-The order and models live in `server/config/models.js`.
-
-<img src="assets/divider.svg" width="100%" alt=""/>
-
-## Quick start
-
-You need Node.js 20.12 or newer and keys for the providers you want to use. JOEBOT runs on Termux on Android and on desktop Linux; older Node versions get a clear message instead of a crash.
-
-**On a laptop (Linux Mint, Ubuntu and similar).** The `nodejs` package from apt is too old, so install Node with nvm:
+On a laptop, use nvm. Distribution packages such as `apt install nodejs` are often too old.
 
 ```bash
 curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
-# open a new terminal, then:
+# open a new terminal, then
 nvm install 22
 ```
 
-**On Termux.**
+On Termux:
 
 ```bash
 pkg install nodejs-lts git
 ```
 
-**Then, on either:**
+**2. Install JOEBOT**
+
+The same steps work on both:
 
 ```bash
 git clone https://github.com/JoeBuildsThings/joebot.git ~/joebot
 cd ~/joebot
 npm ci
-npm test
 npm link
 ```
 
-Create a `.env` file in the project folder:
+`npm link` makes the `joebot` command available everywhere.
+
+**3. Add your key**
 
 ```bash
-XAI_API_KEY=
-GROQ_API_KEY=
-OPENROUTER_API_KEY=
-GEMINI_API_KEY=
-PUTER_AUTH_TOKEN=
-TAVILY_API_KEY=
-COMPOSIO_API_KEY=
-COMPOSIO_USER_ID=
+cp .env.example .env
+chmod 600 .env
 ```
 
-* `XAI_API_KEY`, `GROQ_API_KEY`, `OPENROUTER_API_KEY`, `GEMINI_API_KEY` and `PUTER_AUTH_TOKEN` are the model providers. Fill in the ones you have. Get an xAI key at console.x.ai.
-* Run `npm run providers` to check which providers answer with your keys.
-* `XAI_MODEL` is optional. It defaults to `grok-build-0.1`; set it to use another Grok model.
-* `PUTER_MODEL` is optional. It defaults to `x-ai/grok-build-0.1`.
-* `OPENROUTER_MODEL` is optional. It must be a free model id ending in `:free`; JOEBOT refuses paid ones.
-* `TAVILY_API_KEY` powers web search.
-* `COMPOSIO_API_KEY` and `COMPOSIO_USER_ID` enable connected app actions.
-* Never commit `.env`. To move it between devices, copy it directly, for example with `scp`, and run `chmod 600 .env`.
+Open `.env` and set `OPENROUTER_API_KEY`. To move your keys to another device, copy `.env` directly (for example with `scp`); never commit it.
 
-Start the terminal interface from a project folder, not your home folder:
+**4. Check the setup**
 
 ```bash
-cd ~/joebot
 joebot
 ```
 
-Optional: put your own standing instructions in `~/.joebot/JOEBOT.md` (all folders) or `JOEBOT.md` in a project folder.
+Then type `/doctor`. It reports the Node version, which keys are set (never their values), whether file tools are on, and what your terminal supports.
 
-Or start the local web app and open http://127.0.0.1:8765:
+## Configuration
+
+All settings live in `.env` in the JOEBOT folder. See [`.env.example`](.env.example).
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `OPENROUTER_API_KEY` | Yes | Your OpenRouter key. |
+| `OPENROUTER_MODEL` | No | Replaces the first model. Must end in `:free`. |
+| `OPENROUTER_FALLBACKS` | No | Comma separated fallback models, up to two. Set it empty for none. |
+| `TAVILY_API_KEY` | No | Turns on web search. |
+| `COMPOSIO_API_KEY`, `COMPOSIO_USER_ID` | No | Turn on actions in connected apps such as Gmail or GitHub. |
+| `JOEBOT_TIMEOUT_MS` | No | How long to wait for a reply. Default 90000. |
+| `JOEBOT_INPUT_TOKENS` | No | Largest prompt sent per request. Default 60000. |
+| `JOEBOT_ASCII` | No | Set to `1` to force plain ASCII drawing. |
+
+The default models are `nvidia/nemotron-3-ultra-550b-a55b:free`, then `z-ai/glm-5.3:free`, then `google/gemma-4-31b-it:free`. Free models come and go on OpenRouter; check the current list at [openrouter.ai/models](https://openrouter.ai/models?max_price=0) and update `.env` if one disappears.
+
+**Standing instructions.** Put instructions you want JOEBOT to always follow in `~/.joebot/JOEBOT.md` (every folder) or `JOEBOT.md` in a project folder.
+
+## Usage
+
+Start JOEBOT from the project you want it to work on:
+
+```bash
+cd ~/projects/my-app
+joebot
+```
+
+File and shell tools are limited to that folder. Starting in your home folder turns them off, so your private files stay out of reach.
+
+### Commands
+
+| Command | What it does |
+|---|---|
+| `/help` | Show commands and keys |
+| `/model` | List the models; `/model 2` puts one first, `/model auto` restores the order |
+| `/usage` | Show free requests left today |
+| `/status` | Show the model and context size |
+| `/chats`, `/resume 1` | List recent chats and reopen one |
+| `/new`, `/clear` | Start a new chat; `/clear` also clears the screen |
+| `/tools`, `/permissions` | List tools, and what is approved this session |
+| `/revoke` | Clear this session's approvals |
+| `/memory`, `/skills` | List saved memories and installed skills |
+| `/doctor` | Check Node, keys, folder and terminal |
+| `/exit` | Quit |
+
+### Keys
+
+Every key is on a normal keyboard and on the Termux extra keys row.
+
+| Key | Action |
+|---|---|
+| `Enter` | Send |
+| `Esc` | Stop the reply, or clear the line |
+| `Ctrl+C` | Cancel; press twice to quit |
+| `Up`, `Down` | Browse history or the command menu |
+| `Tab` | Complete a command |
+| `y`, `a`, `n`, `d` | On an approval card: yes once, yes for the session, no, show details |
+
+### Web app
+
+A simple chat page is also included:
 
 ```bash
 npm start
 ```
 
-<img src="assets/divider.svg" width="100%" alt=""/>
+Then open http://127.0.0.1:8765. It is chat only: it sends no tools to the model, so nothing it does can bypass the terminal's approval card.
 
-## Project layout
+## How it works
 
 ```text
-bin/            launcher for the joebot command
-cli/            agent loop and the Ink terminal interface
-server/ai/      router, personality, memory and provider adapters
-server/tools/   file, shell, search, web search and Composio tools
-server/         Express app and chat manager for the web interface
-public/         web interface
+ you ──> agent loop ──> router ──> OpenRouter ──> model 1, else 2, else 3
+            │   ^
+            v   │
+          tools ── reads run on their own
+                ── writes, commands and app actions wait for your approval
 ```
 
-<img src="assets/divider.svg" width="100%" alt=""/>
+1. Your message goes to the agent loop (`cli/agent.js`) with the tool definitions.
+2. The router (`server/ai/router.js`) builds the prompt, fits the history to the token budget, and sends one request with the model list.
+3. OpenRouter answers from the first available free model, streaming the reply back.
+4. If the model asks for a tool, JOEBOT runs it (after approval when needed) and sends the result back. This repeats until there is a final answer, or 8 steps.
 
-## Status and known limits
+| Path | Contents |
+|---|---|
+| `bin/` | The `joebot` launcher |
+| `cli/` | Agent loop, approvals, saved chats, and the Ink terminal interface |
+| `server/ai/` | Router, OpenRouter client, personality, memory, skills |
+| `server/tools/` | File, search, shell, web search and Composio tools |
+| `server/config/models.js` | The model list |
+| `server/index.js`, `public/` | The local web app |
 
-* Active development. `npm test` runs the automated suite.
-* Tested on Termux on Android and desktop Linux, at phone and laptop widths.
-* Terminal chats save automatically. `/chats` lists them and `/resume 1` reopens one.
-* The web app is plain chat. It sends no tools to the model, so nothing it does can bypass the terminal's approval card.
-* Fallback moves to the next provider when one fails, and reports every error if all of them fail. It does not judge weak replies.
+## Security
 
-## Roadmap
+JOEBOT can run commands on your machine, so the defaults are strict.
 
-* Tools in the web app, behind the same approval gate as the terminal
-* Summarize old context instead of trimming it
+* **Approval card.** Typing "yes" in the chat does not approve anything; only a keypress on the card does. The card always shows the full command or file. "Yes for this session" covers only that exact command or file and is never offered for chained commands.
+* **File sandbox.** Access is limited to the folder JOEBOT starts in, plus phone storage on Termux. Paths are resolved through symlinks before they are checked, broken symlinks are refused, and `.env` files, `.git`, `.ssh`, `node_modules` and `.git-credentials` are always blocked.
+* **Shell guard.** Commands run without any environment variable that looks like a key, token or password. Destructive commands and paths outside the project are refused, commands stop after 30 seconds, and output is capped.
+* **Local web app.** It listens on 127.0.0.1 only and rejects requests whose Host header is not this machine, which blocks DNS rebinding.
+* **Known limit.** Text from web results or files can try to instruct the model (prompt injection). The approval card is the safeguard: read every command before you approve it.
+
+## Free tier limits
+
+OpenRouter limits free models to **20 requests a minute** and **50 requests a day**, or 1000 a day once you have bought at least 10 dollars of credit ([source](https://openrouter.ai/docs/api/reference/limits)). The daily count resets at 00:00 UTC.
+
+Every step of a task is one request, so a question that needs three tool calls uses four. Type `/usage` to see what is left today.
+
+## Troubleshooting
+
+| Message or symptom | Fix |
+|---|---|
+| `JOEBOT needs Node 20.12 or newer` | Install Node 22 with nvm (laptop) or `pkg install nodejs-lts` (Termux). |
+| `OPENROUTER_API_KEY is not set` | Copy `.env.example` to `.env` and add your key. |
+| `OpenRouter rejected the API key` | The key is wrong or revoked. Create a new one at openrouter.ai/keys. |
+| `OpenRouter rate limit reached` | You hit the free limit. Wait for the reset time shown, or check `/usage`. |
+| `is not a free model` | A model id in `.env` does not end in `:free`. |
+| A model keeps failing | Free models are retired often. Run `npm run models` to see which ones answer, then update `OPENROUTER_MODEL` or `OPENROUTER_FALLBACKS`. |
+| `Could not connect to OpenRouter` | No internet connection, or a VPN or proxy is blocking it. |
+| `File tools are off` | You started JOEBOT in your home folder. `cd` into a project first. |
+| Boxes or symbols look broken | Use a UTF 8 terminal font, or set `JOEBOT_ASCII=1`. |
+| `JOEBOT could not start` | Run `npm ci` in the JOEBOT folder. |
+
+## Development
+
+```bash
+npm test          # the test suite
+npm run dev       # web app with reload on save
+npm run models    # check that each configured free model still answers
+```
+
+The tests run on every push on Linux, macOS and Windows with Node 20, 22 and 24. They cover the router, streaming, the sandbox, approvals, the shell guard and the layout, and they need no API key or network.
+
+Rules for contributions are in [AGENTS.md](AGENTS.md). The short version: no dashes or emoji in code, comments or output; every model call goes through `server/ai/router.js`; never commit `.env` or anything in `data/`.
+
+## License
+
+[ISC](LICENSE) © 2026 Adebiyi Joseph Ayomide

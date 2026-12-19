@@ -585,7 +585,7 @@ function App() {
           command,
           list.length
             ? list.map(s => s.name.padEnd(16) + ' ' + s.source + '  ' + s.description).join('\n')
-            : 'No skills installed. Ask JOEBOT to save one, or add a folder with a SKILL.md under skills/.'
+            : 'No skills installed. Ask JOEBOT to save one, or add a .md file to the skills folder.'
         );
         return;
       }
