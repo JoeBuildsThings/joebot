@@ -766,15 +766,18 @@ function App() {
         ) : null}
 
         <PromptBox
+          status={status}
           text={editor.text}
           cursor={editor.cursor}
           active={!approval}
-          placeholder={busy ? 'Working. Type ahead, or press Esc to stop' : 'Message JOEBOT'}
+          placeholder={approval ? 'Answer the question above first' : busy ? 'Working. Type ahead, or press Esc to stop' : 'Message JOEBOT'}
         />
 
-        {!approval ? <CommandMenu matches={matches} selected={selected} /> : null}
-
-        <Footer status={status} approval={Boolean(approval)} notice={notice} />
+        {matches.length && !approval && !notice ? (
+          <CommandMenu matches={matches} selected={selected} />
+        ) : (
+          <Footer approval={Boolean(approval)} notice={notice} />
+        )}
       </Box>
     </LayoutContext.Provider>
   );
