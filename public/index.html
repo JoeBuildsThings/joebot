@@ -1,234 +1,136 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-  <meta name="theme-color" content="#111b21">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <!-- The page loads nothing from anywhere but this machine, and only its own script may run. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'">
+  <meta name="theme-color" content="#0a0e15">
   <title>JOEBOT</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 -2 16 16'%3E%3Cpath fill='%234D9DFF' d='M7 0h2v2h-2zM1 2h14v2h-14zM0 4h3v4h-3zM5 4h6v4h-6zM13 4h3v4h-3zM1 8h14v2h-14zM2 10h2v2h-2zM12 10h2v2h-2z'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/style.css">
+  <script src="/app.js" defer></script>
 </head>
 
 <body>
 
+<!-- The same pixel robot the terminal draws, reused through <use>. -->
+<svg width="0" height="0" class="sprite" aria-hidden="true" focusable="false">
+  <symbol id="robot" viewBox="0 0 16 12">
+    <path d="M7 0h2v2h-2zM1 2h14v2h-14zM0 4h3v4h-3zM5 4h6v4h-6zM13 4h3v4h-3zM1 8h14v2h-14zM2 10h2v2h-2zM12 10h2v2h-2z"/>
+  </symbol>
+</svg>
+
+<a class="skip" href="#messageInput">Skip to the message box</a>
+
 <div class="app">
 
-  <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
+  <div class="backdrop" id="backdrop"></div>
 
-  <aside class="sidebar" id="sidebar">
+  <aside class="sidebar" id="sidebar" aria-label="Chats and settings">
 
-    <div class="sidebar-header">
-      <div class="brand">
-        <div class="brand-logo"><span class="logo-crown">♛</span><span class="logo-letter">J</span></div>
-
-        <div>
-          <strong>JOEBOT</strong>
-          <span>Personal AI</span>
-        </div>
+    <div class="sidebar-head">
+      <div class="wordmark">
+        <svg class="robot" aria-hidden="true"><use href="#robot"/></svg>
+        <span>JOEBOT</span>
       </div>
-
-      <button class="icon-button mobile-only" id="closeSidebar" aria-label="Close sidebar">
-        ×
+      <button class="icon-button phone-only" id="closeSidebar" type="button" aria-label="Close menu">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg>
       </button>
     </div>
 
-    <button class="new-chat-button" id="newChat">
-      <span class="new-chat-icon">＋</span>
-      <span>New chat</span>
+    <button class="new-chat" id="newChat" type="button">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12"/></svg>
+      New chat
     </button>
 
-    <div class="chat-history">
+    <nav class="history" aria-labelledby="historyLabel">
+      <h2 id="historyLabel">Chats</h2>
+      <ul id="chatList"></ul>
+    </nav>
 
-      <div class="history-heading">
-        <span>CHATS</span>
-      </div>
-
-      <div id="chatList" class="chat-list">
-        <div class="history-loading">
-          Loading chats...
-        </div>
-      </div>
-
-    </div>
-
-    <div class="sidebar-footer">
-
-      <button class="sidebar-action" id="memoryButton">
-        <span>◇</span>
-        <span>Memory</span>
-      </button>
-
-      <button class="sidebar-action" id="statusButton">
-        <span>●</span>
-        <span>System status</span>
-      </button>
-
+    <div class="sidebar-foot">
+      <button class="foot-button" id="memoryButton" type="button">Memory</button>
+      <button class="foot-button" id="themeButton" type="button">Light theme</button>
+      <dl class="status" id="status" aria-label="Connection"></dl>
     </div>
 
   </aside>
 
-
-  <main class="main">
+  <main class="main" id="main">
 
     <header class="topbar">
-
-      <button class="icon-button mobile-only" id="openSidebar" aria-label="Open sidebar">
-        ☰
+      <button class="icon-button phone-only" id="openSidebar" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="sidebar">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>
       </button>
-
-      <div class="conversation-heading">
-        <div class="mobile-brand">
-          <div class="brand-logo small"><span class="logo-crown">♛</span><span class="logo-letter">J</span></div>
-          <strong>JOEBOT</strong>
-        </div>
-
-        <div class="desktop-chat-title" id="desktopChatTitle">
-          New conversation
-        </div>
-      </div>
-
-      <button class="icon-button" id="moreButton" aria-label="More options">
-        ⋮
+      <h1 id="chatTitle">New chat</h1>
+      <button class="icon-button phone-only" id="newChatTop" type="button" aria-label="New chat">
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12"/></svg>
       </button>
-
     </header>
 
+    <div class="scroller" id="scroller">
 
-    <section class="chat-area" id="chatArea">
-
-      <div class="welcome" id="welcome">
-
-        <div class="welcome-logo"><span class="logo-crown">♛</span><span class="logo-letter">J</span></div>
-
-        <h1>How can I help?</h1>
-
-        <p>
-          Your personal AI for coding, projects,
-          questions and everyday work.
-        </p>
-
-        <div class="quick-actions">
-
-          <button class="quick-action" data-message="Help me with some code">
-            <span>⌘</span>
-            <div>
-              <strong>Help me code</strong>
-              <small>Debug or build something</small>
-            </div>
-          </button>
-
-          
-
-          <button class="quick-action" data-message="Help me understand my project">
-            <span>◇</span>
-            <div>
-              <strong>Work on a project</strong>
-              <small>Plan, build or debug</small>
-            </div>
-          </button>
-
-          <button class="quick-action" data-message="Check JOEBOT system status">
-            <span>●</span>
-            <div>
-              <strong>System status</strong>
-              <small>Check the assistant</small>
-            </div>
-          </button>
-
+      <section class="welcome" id="welcome" aria-label="Welcome" hidden>
+        <div class="welcome-brand">
+          <svg class="robot" aria-hidden="true"><use href="#robot"/></svg>
+          <div>
+            <p class="welcome-name">JOEBOT</p>
+            <p class="welcome-model" id="welcomeModel"></p>
+          </div>
         </div>
+        <p class="welcome-lead">Ask a question or paste something in.</p>
+        <ul class="starters" id="starters">
+          <li><button type="button" data-start="Explain this error and how to fix it:&#10;">Explain an error I paste in</button></li>
+          <li><button type="button" data-start="Review this code for bugs:&#10;">Review some code I paste in</button></li>
+          <li><button type="button" data-start="Help me think through this decision: ">Think through a decision with me</button></li>
+          <li><button type="button" data-start="Quiz me, one question at a time, on ">Quiz me on a topic</button></li>
+        </ul>
+        <p class="welcome-note">This page is chat only. To work with files and commands, run <code>joebot</code> in a project folder.</p>
+      </section>
 
-      </div>
-
-      <div id="messages" class="messages"></div>
-
-    </section>
-
-
-    <div class="composer-area">
-
-      <div id="attachmentPreview" class="attachment-preview"></div>
-
-      <div class="composer">
-
-        <input
-          type="file"
-          id="imageInput"
-          accept="image/*"
-          hidden
-        >
-
-        <button
-          class="composer-button"
-          id="attachButton"
-          aria-label="Attach image"
-          title="Attach image"
-        >
-          ＋
-        </button>
-
-        <textarea
-          id="messageInput"
-          rows="1"
-          maxlength="20000"
-          placeholder="Message JOEBOT..."
-        ></textarea>
-
-        <button
-          class="send-button"
-          id="sendButton"
-          aria-label="Send message"
-          title="Send"
-        >
-          ↑
-        </button>
-
-      </div>
-
-      <div class="composer-tools">
-
-        
-
-        <span class="composer-disclaimer">
-          JOEBOT can make mistakes.
-        </span>
-
-      </div>
+      <div class="messages" id="messages"></div>
 
     </div>
+
+    <form class="composer" id="composer">
+      <div class="composer-box">
+        <span class="glyph" aria-hidden="true">&#10095;</span>
+        <textarea id="messageInput" rows="1" placeholder="Message JOEBOT" aria-label="Message JOEBOT" aria-describedby="composerHint"></textarea>
+        <button class="send" id="sendButton" type="submit" aria-label="Send message">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.5V3M3.5 7.5L8 3l4.5 4.5"/></svg>
+        </button>
+      </div>
+      <p class="hint" id="composerHint"><span class="keys">Enter to send, Shift and Enter for a new line. </span>JOEBOT can be wrong, so check what matters.</p>
+    </form>
 
   </main>
 
 </div>
 
-
-<div class="modal hidden" id="memoryModal">
-
-  <div class="modal-card">
-
-    <div class="modal-header">
-      <div>
-        <strong>Personal memory</strong>
-        <span>Things JOEBOT remembers across chats</span>
-      </div>
-
-      <button class="icon-button" id="closeMemory">
-        ×
-      </button>
-    </div>
-
-    <div id="memoryList" class="memory-list"></div>
-
-    <button class="danger-button" id="clearMemory">
-      Clear all memories
+<dialog id="memoryDialog" aria-labelledby="memoryTitle">
+  <div class="dialog-head">
+    <h2 id="memoryTitle">Memory</h2>
+    <button class="icon-button" id="closeMemory" type="button" aria-label="Close memory">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg>
     </button>
-
   </div>
+  <p class="dialog-text">What JOEBOT remembers in every chat.</p>
+  <ul id="memoryList" class="memory-list"></ul>
+  <button class="danger" id="clearMemory" type="button" hidden>Forget everything</button>
+</dialog>
 
-</div>
+<dialog id="confirmDialog" aria-labelledby="confirmTitle" aria-describedby="confirmText">
+  <h2 id="confirmTitle"></h2>
+  <p class="dialog-text" id="confirmText"></p>
+  <form method="dialog" class="dialog-actions">
+    <button class="plain" value="no">Cancel</button>
+    <button class="danger" value="yes" id="confirmYes"></button>
+  </form>
+</dialog>
 
-
-<div class="toast-container" id="toastContainer"></div>
-
-<script src="/app.js"></script>
+<div class="toasts" id="toasts" role="status" aria-live="polite"></div>
+<div class="sr" id="announcer" role="status" aria-live="polite"></div>
 
 </body>
 </html>
