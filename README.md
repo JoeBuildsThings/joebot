@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="public/logo.svg" alt="" width="96" height="96">
+<img src="public/logo.svg" alt="" width="120" height="120">
 
 # Joebot
 
