@@ -20,6 +20,21 @@ test('childEnv keeps ordinary variables and the ssh agent socket', () => {
   assert.deepEqual(Object.keys(env).sort(), ['HOME', 'PATH', 'SSH_AUTH_SOCK']);
 });
 
+test('childEnv drops connection strings, access tokens and values that look like credentials', () => {
+  const kept = {
+    PATH: '/usr/bin:/bin', HOME: '/h', LANG: 'en_GB.UTF-8', SHELL: '/bin/zsh', npm_config_registry: 'https://registry.npmjs.org/',
+    KEYBOARD: 'us', COMPAT_MODE: '1', MONKEY: 'x', HTTPS_PROXY: 'http://127.0.0.1:8080', NODE_ENV: 'test', EDITOR: 'vim',
+    GIT_SSH_COMMAND: 'ssh -i ~/task-list', DOCS_URL: 'https://example.com/a:b@c'
+  };
+  const dropped = {
+    DATABASE_URL: 'postgres://h/db', PG_URI: 'postgres://h/db', REDIS_URL: 'redis://h', MONGODB_URI: 'mongodb://h', SENTRY_DSN: 'https://h/1',
+    DB_CONNECTION_STRING: 'Server=h', GH_PAT: 'x', PAT: 'x', AZURE_PAT_VALUE: 'x', KEY: 'x', STRIPE_KEY_LIVE: 'x', AWS_ACCESS_KEY_ID: 'x',
+    BACKEND: 'https://user:pass@example.com/x', A1: 'sk-abcdefghijklmnopqrstuvwx', A2: 'ghp_abcdefghijklmnopqrstuvwxyz0123456789',
+    A3: 'github_pat_11ABCDEFG0abcdefghijkl', A4: 'AKIAABCDEFGHIJKLMNOP', A5: 'xoxb-1234567890-abcdef', A6: 'gho_abcdefghijklmnopqrstuvwxyz0123456789'
+  };
+  assert.deepEqual(childEnv({...kept, ...dropped}), kept);
+});
+
 test('a noisy failing command still reports its real exit code and the end of its output', async () => {
   const script = "process.stdout.write('first' + 'x'.repeat(200000) + 'last', () => process.exit(3))";
   const result = await runCommand(`node -e "${script}"`);

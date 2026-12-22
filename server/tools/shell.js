@@ -45,14 +45,40 @@ const BLOCKED_PATTERNS = [
 
 // Names that usually hold credentials. The child shell never sees them, so
 // commands like env or printenv cannot leak keys into the model context.
-const SECRET_NAME = /(api_?key|_key$|token|secret|passw(or)?d|credential|^auth|_auth$)/i;
+const SECRET_NAME = new RegExp(
+  [
+    'api_?key',
+    '(^|_)key(_|$)',
+    '(^|_)pat(_|$)',
+    '(^|_)dsn(_|$)',
+    'token',
+    'secret',
+    'passw(or)?d',
+    'passphrase',
+    '_pwd$',
+    'credential',
+    '^auth',
+    '_auth$',
+    'conn(ection)?_?str(ing)?',
+    '(^|_)(database|db|pg|postgres(ql)?|mysql|mariadb|mongo(db)?|redis|amqp|rabbitmq)_(url|uri)$'
+  ].join('|'),
+  'i'
+);
+
+// Values that are credentials whatever the variable is called: a URL with a
+// password in it, or the known prefixes of common access tokens.
+const SECRET_VALUE = [
+  /[a-z][a-z0-9+.-]*:\/\/[^\s/?#@]*:[^\s/?#@]+@/i,
+  /(^|[^A-Za-z0-9])(sk-[\w-]{16,}|gh[a-z]_[A-Za-z0-9]{20,}|github_pat_\w{16,}|A(KIA|SIA)[0-9A-Z]{16}|xox[a-z]-[\w-]{10,})/
+];
 const KEEP = new Set(['SSH_AUTH_SOCK', 'GPG_AGENT_INFO']);
 
 export function childEnv(source = process.env) {
   const env = {};
 
   for (const [name, value] of Object.entries(source)) {
-    if (KEEP.has(name) || !SECRET_NAME.test(name)) {
+    const secret = SECRET_NAME.test(name) || SECRET_VALUE.some(pattern => pattern.test(String(value)));
+    if (KEEP.has(name) || !secret) {
       env[name] = value;
     }
   }
