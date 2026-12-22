@@ -512,10 +512,8 @@ async function send(text) {
 
 // ---------- Connection ----------
 
-const PROVIDERS = {openrouter: 'OpenRouter'};
-
 function showConnection({provider, model}) {
-  const name = PROVIDERS[provider] || provider || 'No provider set';
+  const name = provider || 'No provider set';
   $('status').className = 'status';
   $('status').replaceChildren(el('dt', {}, 'Server running'), el('dd', {}, name), el('dd', {}, model || 'No model set'));
   $('welcomeModel').textContent = model ? `${name} \u00B7 ${model}` : name;

@@ -8,11 +8,11 @@
 A personal AI assistant for the terminal. JOEBOT talks like a person, reads and searches your code, runs shell commands when you approve them, and searches the web. Plug in any OpenAI compatible service, key and model, or start free on OpenRouter. The same code runs on Windows, macOS, Linux and Android.
 
 <p align="center">
-  <img src="assets/screenshot.png" alt="JOEBOT in a laptop terminal: it lists the test folder with a tool and answers" width="72%">
+  <img src="assets/screenshot.png" alt="JOEBOT in a laptop terminal: it finds a bug, fixes it and runs the tests" width="72%">
   &nbsp;
-  <img src="assets/screenshot-phone.png" alt="JOEBOT on a 46 column phone screen: it searches the code and answers" width="25%">
+  <img src="assets/screenshot-phone.png" alt="The same session on a 46 column phone screen" width="25%">
 </p>
-<p align="center"><sub>Real sessions, captured at laptop width (84 columns) and phone width (46 columns).</sub></p>
+<p align="center"><sub>A sample session at laptop width (100 columns) and phone width (46 columns).</sub></p>
 
 ## Contents
 
@@ -157,7 +157,7 @@ Every key is on a normal keyboard and on a phone terminal's extra keys row.
 | `Ctrl+C` | Cancel; press twice to quit |
 | `Up`, `Down` | Browse history or the command menu |
 | `Tab` | Complete a command |
-| `y`, `a`, `n`, `d` | On an approval card: yes once, yes for the session, no, show details |
+| `y`, `a`, `n`, `d` | On an approval card: yes once, yes for the session (commands only), no, show details |
 
 ### Web app
 
@@ -167,7 +167,11 @@ A simple chat page is also included:
 npm start
 ```
 
-Then open http://127.0.0.1:8765. It is chat only: it sends no tools to the model, so nothing it does can bypass the terminal's approval card.
+Then open http://127.0.0.1:8765.
+
+<p align="center"><img src="assets/web.png" alt="The JOEBOT web page with a chat about a loop bug" width="72%"></p>
+
+It is chat only: it sends no tools to the model, so nothing it does can bypass the terminal's approval card.
 
 ## How it works
 
@@ -197,9 +201,9 @@ Then open http://127.0.0.1:8765. It is chat only: it sends no tools to the model
 
 JOEBOT can run commands on your machine, so the defaults are strict.
 
-* **Approval card.** Typing "yes" in the chat does not approve anything; only a keypress on the card does. The card always shows the full command or file. "Yes for this session" covers only that exact command or file and is never offered for chained commands.
+* **Approval card.** Typing "yes" in the chat does not approve anything; only a keypress on the card does. The card always shows the full command or file. "Yes for this session" covers only that exact command, and is never offered for chained commands. Every file write asks.
 * **File sandbox.** Access is limited to the folder JOEBOT starts in, plus shared storage on Android. Paths are resolved through symlinks before they are checked, broken symlinks are refused, and `.env` files, `.git`, `.ssh`, `node_modules` and `.git-credentials` are always blocked.
-* **Shell guard.** Commands run without any environment variable that looks like a key, token or password. Destructive commands and paths outside the project are refused, commands stop after 30 seconds, and output is capped.
+* **Shell guard.** Commands run without any environment variable that looks like a key, token, password or connection string. Destructive commands and paths outside the project are refused. A command stops after 30 seconds, with everything it started, unless you raise `JOEBOT_COMMAND_TIMEOUT_MS`.
 * **Keys.** Plain `http://` is refused except for a server on your own machine or network, and an OpenRouter key is never sent to another service.
 * **Local web app.** It listens on 127.0.0.1 only and rejects requests whose Host header is not this machine, which blocks DNS rebinding.
 * **Known limit.** Text from web results or files can try to instruct the model (prompt injection). The approval card is the safeguard: read every command before you approve it.

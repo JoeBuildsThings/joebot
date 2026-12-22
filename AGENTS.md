@@ -36,6 +36,8 @@ joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling a
 
 ## Change log
 
+- 2026-12-22: New terminal and web look sharing one block letter wordmark. The pixels live in cli/tui/glyphs.js; public/index.html holds the same shape as a path, so change both together.
+- 2026-12-22: Every file write asks, shell results and timeouts report the truth, more credentials are hidden from commands, and read_file reports only the lines the model receives.
 - 2026-12-22: Any OpenAI compatible service, key and model can be used, at the owner's request. npm run setup writes the settings.
 - 2026-12-19: xAI Grok, Groq, Gemini and Puter providers removed at the owner's request. OpenRouter is the only provider. npm run providers became npm run models.
 - 2026-12-19: Composio app actions removed at the owner's request. Tavily web search is the only outside service besides OpenRouter.

@@ -11,7 +11,7 @@
   --blue: #4d9dff;
   --on-blue: #06101f;
   --name: #2ee6e6;
-  --code: #e5c07b;
+  --code: #a9cdff;
   --red: #ff8f8f;
   --red-line: #6b3440;
   --mono: ui-monospace, "JetBrains Mono", "Cascadia Code", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
@@ -30,7 +30,7 @@
   --blue: #1a63c4;
   --on-blue: #ffffff;
   --name: #0a6f78;
-  --code: #7a4d00;
+  --code: #174f9c;
   --red: #a8222f;
   --red-line: #d99aa1;
 }
@@ -97,10 +97,19 @@ button svg {
   stroke-linecap: square;
 }
 
-.robot {
-  fill: var(--blue);
-  aspect-ratio: 4 / 3;
+/* Widths are whole multiples of the mark's 57 pixels so its edges stay even. */
+.mark {
+  display: block;
+  aspect-ratio: 57 / 10;
   flex: none;
+}
+
+.mark-from {
+  stop-color: var(--blue);
+}
+
+.mark-to {
+  stop-color: var(--name);
 }
 
 .sprite {
@@ -183,13 +192,10 @@ button svg {
 .wordmark {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  color: var(--name);
-  font: 700 1rem/1 var(--mono);
 }
 
-.wordmark .robot {
-  width: 1.75rem;
+.wordmark .mark {
+  width: 114px;
 }
 
 .new-chat {
@@ -651,24 +657,13 @@ button svg {
   padding: 2rem 2.25rem;
 }
 
-.welcome-brand {
-  display: flex;
-  align-items: center;
-  gap: 1.5rem;
-}
-
-.welcome-brand .robot {
-  width: 6rem;
-}
-
-.welcome-name {
-  color: var(--name);
-  font: 700 2.25rem/1.15 var(--mono);
+.welcome-brand .mark {
+  width: 342px;
 }
 
 .welcome-model {
   min-height: 1.4em;
-  margin-top: 0.25rem;
+  margin-top: 1.25rem;
   color: var(--dim);
   font: 400 0.875rem/1.4 var(--mono);
   overflow-wrap: anywhere;
@@ -968,16 +963,8 @@ dialog h2 {
     padding: 1.5rem 1.25rem;
   }
 
-  .welcome-brand {
-    gap: 1rem;
-  }
-
-  .welcome-brand .robot {
-    width: 4.5rem;
-  }
-
-  .welcome-name {
-    font-size: 1.75rem;
+  .welcome-brand .mark {
+    width: 285px;
   }
 
   .composer {

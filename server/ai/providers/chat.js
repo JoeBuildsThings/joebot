@@ -241,7 +241,9 @@ export async function generate({models, model, messages, tools, toolChoice, onTe
     throw failure(response.status, detail, response, metadata, endpoint);
   }
 
-  if (stream && response.body) {
+  // Some services ignore stream and answer in one piece, so trust the reply.
+  const whole = /application\/json/i.test(response.headers?.get?.('content-type') || '');
+  if (stream && response.body && !whole) {
     return readStream(response, onText, endpoint);
   }
 
@@ -257,6 +259,9 @@ export async function generate({models, model, messages, tools, toolChoice, onTe
     throw failure(Number(data.error.code) || 502, shorten(data.error.message), null, data.error.metadata, endpoint);
   }
   const message = data.choices?.[0]?.message || {};
+  if (stream && message.content) {
+    onText(message.content);
+  }
   return {
     reply: message.content || '',
     toolCalls: withIds(message.tool_calls || []),

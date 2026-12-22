@@ -103,6 +103,14 @@ test('parallel tool calls that share an index stay separate and keep their signa
   assert.equal(toolCalls[0].extra_content.google.thought_signature, 's');
 });
 
+test('a service that ignores streaming still gets its answer through', async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({choices: [{message: {content: 'whole'}}]}), {headers: {'content-type': 'application/json'}});
+  const chunks = [];
+  const result = await generate({endpoint: readEndpoint(custom), models: ['m'], messages: [], onText: text => chunks.push(text)});
+  assert.equal(result.reply, 'whole');
+  assert.deepEqual(chunks, ['whole']);
+});
+
 test('failures name the service in use', async () => {
   globalThis.fetch = async () => ({ok: false, status: 401, text: async () => '{"error":{"message":"bad key sk_live_1"}}'});
   await assert.rejects(generate({endpoint: readEndpoint(custom), models: ['m'], messages: []}), error => {
