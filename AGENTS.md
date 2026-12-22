@@ -36,7 +36,10 @@ joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling a
 
 ## Change log
 
-- 2026-12-22: New terminal and web look sharing one block letter wordmark. The pixels live in cli/tui/glyphs.js; public/index.html holds the same shape as a path, so change both together.
+- 2026-12-22: Web page redesigned. Its logo is one file, public/logo.svg, also used by the README and the browser tab; replace that file to change it everywhere. Its fonts are bundled in public/fonts.
+- 2026-12-22: Reference material moved from the README to docs/. Keep the README short and put new settings, commands and fixes in docs/.
+- 2026-12-22: macOS tests moved to their own workflow, run on pull requests only, because GitHub often has no Mac runner free and reported that as a failure on main.
+- 2026-12-22: New terminal look with a block letter wordmark. The pixels live in cli/tui/glyphs.js.
 - 2026-12-22: Every file write asks, shell results and timeouts report the truth, more credentials are hidden from commands, and read_file reports only the lines the model receives.
 - 2026-12-22: Any OpenAI compatible service, key and model can be used, at the owner's request. npm run setup writes the settings.
 - 2026-12-19: xAI Grok, Groq, Gemini and Puter providers removed at the owner's request. OpenRouter is the only provider. npm run providers became npm run models.
