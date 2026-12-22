@@ -1,11 +1,21 @@
-import {execFile} from 'child_process';
+import {spawn, spawnSync} from 'child_process';
+import os from 'os';
 import path from 'path';
 import {projectRoot, projectRootProblem, homeDir, shellPrivateRoots} from '../platform.js';
 
 const isWindows = process.platform === 'win32';
 
 const MAX_OUTPUT_CHARS = 8000;
-const TIMEOUT_MS = 30000;
+const DEFAULT_TIMEOUT_MS = 30000;
+// A command has ended when its shell exits. Output still in the pipe gets
+// this long to arrive, so a background child holding the pipe cannot hang us.
+const DRAIN_MS = 1000;
+const KILL_AFTER_MS = 1000;
+
+function timeoutMs() {
+  const value = Number(process.env.JOEBOT_COMMAND_TIMEOUT_MS);
+  return Number.isFinite(value) && value > 0 ? Math.min(value, 2147483647) : DEFAULT_TIMEOUT_MS;
+}
 
 // A speed bump, not a sandbox: quoting can always get past a pattern. The
 // real defenses are the approval card, exact session approvals and the
@@ -80,6 +90,59 @@ export function touchesOutsideProject(
   });
 }
 
+// Keeps the start and end of a stream without holding all of it: the first
+// error is often at the top and the summary at the bottom.
+function collector(limit) {
+  const half = Math.floor(limit / 2);
+  let head = '';
+  let tail = '';
+  let total = 0;
+
+  return {
+    add(chunk) {
+      total += chunk.length;
+      const room = half - head.length;
+      if (room > 0) {
+        head += chunk.slice(0, room);
+        chunk = chunk.slice(room);
+      }
+      tail = (tail + chunk).slice(-half);
+    },
+    get truncated() {
+      return total > head.length + tail.length;
+    },
+    text() {
+      const cut = total - head.length - tail.length;
+      return cut > 0 ? `${head}\n[cut ${cut} of ${total} chars from the middle]\n${tail}` : head + tail;
+    }
+  };
+}
+
+// Commands still running, so quitting JOEBOT does not leave them behind.
+const running = new Set();
+process.on('exit', () => {
+  for (const child of running) {
+    killTree(child, 'SIGKILL');
+  }
+});
+
+// Ends the command and everything it started. Killing only the shell left
+// its children running and holding the output pipe open.
+function killTree(child, signal) {
+  if (!child.pid) {
+    return;
+  }
+  if (isWindows) {
+    spawnSync('taskkill', ['/pid', String(child.pid), '/T', '/F'], {stdio: 'ignore', windowsHide: true});
+    return;
+  }
+  try {
+    process.kill(-child.pid, signal);
+  } catch {
+    // The whole group has already ended.
+  }
+}
+
 export function runCommand(command, signal) {
   return new Promise((resolve, reject) => {
     if (typeof command !== 'string' || !command.trim()) {
@@ -106,43 +169,93 @@ export function runCommand(command, signal) {
       return;
     }
 
-    execFile(
+    if (signal?.aborted) {
+      reject(new Error('Command stopped by the user.'));
+      return;
+    }
+
+    const limit = timeoutMs();
+    const child = spawn(
       isWindows ? 'cmd.exe' : 'sh',
       isWindows ? ['/d', '/s', '/c', '"' + command + '"'] : ['-c', command],
       {
         cwd: projectRoot,
         env: childEnv(),
-        ...(signal ? {signal} : {}),
-        windowsVerbatimArguments: isWindows,
-        timeout: TIMEOUT_MS,
-        maxBuffer: MAX_OUTPUT_CHARS * 4
-      },
-      (error, stdout, stderr) => {
-        const output = {
-          stdout: String(stdout || '').slice(0, MAX_OUTPUT_CHARS),
-          stderr: String(stderr || '').slice(0, MAX_OUTPUT_CHARS),
-          truncated:
-            String(stdout || '').length > MAX_OUTPUT_CHARS ||
-            String(stderr || '').length > MAX_OUTPUT_CHARS
-        };
-
-        if (error && error.name === 'AbortError') {
-          reject(new Error('Command stopped by the user.'));
-          return;
-        }
-
-        if (error && error.killed) {
-          reject(new Error(`The command was stopped after ${Math.round(TIMEOUT_MS / 1000)} seconds without finishing.`));
-          return;
-        }
-
-        if (error && typeof error.code === 'number' && error.code !== 0) {
-          resolve({...output, exitCode: error.code, success: false});
-          return;
-        }
-
-        resolve({...output, exitCode: 0, success: true});
+        // No input: a command that asks a question gets end of file at once
+        // instead of waiting for an answer nobody can type.
+        stdio: ['ignore', 'pipe', 'pipe'],
+        // Its own process group, so killTree can reach its children.
+        detached: !isWindows,
+        windowsHide: true,
+        windowsVerbatimArguments: isWindows
       }
     );
+    running.add(child);
+
+    const stdout = collector(MAX_OUTPUT_CHARS);
+    const stderr = collector(MAX_OUTPUT_CHARS);
+    child.stdout.setEncoding('utf8').on('data', chunk => stdout.add(chunk));
+    child.stderr.setEncoding('utf8').on('data', chunk => stderr.add(chunk));
+
+    let settled = false;
+    let drain = null;
+
+    const settle = finish => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      clearTimeout(drain);
+      signal?.removeEventListener('abort', onAbort);
+      child.stdout.destroy();
+      child.stderr.destroy();
+      finish();
+    };
+
+    const stop = message => {
+      killTree(child, 'SIGTERM');
+      if (!isWindows) {
+        setTimeout(() => killTree(child, 'SIGKILL'), KILL_AFTER_MS).unref();
+      }
+      settle(() => reject(new Error(message)));
+    };
+
+    const onAbort = () => stop('Command stopped by the user.');
+    signal?.addEventListener('abort', onAbort, {once: true});
+
+    const timer = setTimeout(
+      () =>
+        stop(
+          `The command was stopped after ${Math.round(limit / 100) / 10} seconds without finishing. Set JOEBOT_COMMAND_TIMEOUT_MS in .env to allow longer.`
+        ),
+      limit
+    );
+
+    const report = (code, killedBy) =>
+      settle(() => {
+        const output = {
+          stdout: stdout.text(),
+          stderr: stderr.text(),
+          truncated: stdout.truncated || stderr.truncated
+        };
+        if (killedBy) {
+          // The code a shell would report for a command ended by a signal.
+          const exitCode = 128 + (os.constants.signals[killedBy] || 0);
+          resolve({...output, exitCode, signal: killedBy, success: false});
+          return;
+        }
+        resolve({...output, exitCode: code, success: code === 0});
+      });
+
+    child.on('error', error => {
+      running.delete(child);
+      settle(() => reject(new Error(`The command could not start: ${error.message}`)));
+    });
+    child.on('exit', (code, killedBy) => {
+      running.delete(child);
+      drain = settled ? null : setTimeout(() => report(code, killedBy), DRAIN_MS);
+    });
+    child.on('close', report);
   });
 }
