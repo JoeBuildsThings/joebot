@@ -28,6 +28,9 @@ Joebot can run commands on your machine, so the defaults are strict.
 
 * **Approval card.** Typing "yes" in the chat does not approve anything; only a keypress on the card does. The card always shows the full command or file. "Yes for this session" covers only that exact command, and is never offered for chained commands. Every file write asks.
 * **File sandbox.** Access is limited to the folder Joebot starts in, plus shared storage on Android. Paths are resolved through symlinks before they are checked, broken symlinks are refused, and `.env` files, `.git`, `.ssh`, `node_modules` and `.git-credentials` are always blocked.
+* **Exact changes.** The approval card shows the exact lines a file change adds and removes. If the file changes on disk before you answer, nothing is written.
+* **Plan mode and one shot mode.** The model is offered only tools that read, and a call to any other tool is refused.
+* **Instruction files.** `AGENTS.md` and `JOEBOT.md` in a project are not read through a symlink that leaves the project or points at a secret.
 * **Shell guard.** Commands run without any environment variable that looks like a key, token, password or connection string. Destructive commands and paths outside the project are refused. A command stops after 30 seconds, with everything it started, unless you raise `JOEBOT_COMMAND_TIMEOUT_MS`.
 * **Keys.** Plain `http://` is refused except for a server on your own machine or network, and an OpenRouter key is never sent to another service.
 * **Local web app.** It listens on 127.0.0.1 only and rejects requests whose Host header is not this machine, which blocks DNS rebinding.

@@ -1,6 +1,6 @@
 # Configuration
 
-`npm run setup` writes your settings to `.env` in the Joebot folder. Run it again to switch service, key or model. You can also copy [`.env.example`](../.env.example) to `.env` and edit it by hand. Never commit `.env`.
+`joebot --setup` (or `npm run setup`) writes your settings to `.env` in the Joebot folder. Run it again to switch service, key or model. You can also copy [`.env.example`](../.env.example) to `.env` and edit it by hand. Never commit `.env`.
 
 ## Any service, key and model
 
@@ -39,7 +39,7 @@ Pick a model that supports tool calling, or Joebot can chat but cannot read file
 
 The free OpenRouter defaults are `nvidia/nemotron-3-ultra-550b-a55b:free`, then `z-ai/glm-5.3:free`, then `google/gemma-4-31b-it:free`. Free models come and go; run `npm run models` to see which of yours answer.
 
-**Standing instructions.** Put instructions you want Joebot to always follow in `~/.joebot/JOEBOT.md` (every folder) or `JOEBOT.md` in a project folder.
+**Standing instructions.** Put instructions you want Joebot to always follow in `~/.joebot/JOEBOT.md` (every folder) or `JOEBOT.md` in a project folder. Joebot also reads the project's `AGENTS.md` for its coding rules. When they disagree, `JOEBOT.md` wins.
 
 ## OpenRouter free limits
 

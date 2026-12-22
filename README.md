@@ -23,24 +23,24 @@ You need [Node.js](https://nodejs.org) 20.12 or newer and [Git](https://git-scm.
 ```bash
 git clone https://github.com/JoeBuildsThings/joebot.git
 cd joebot
-npm ci
 npm run setup
-npm link
 ```
 
-Setup asks which service to use, takes your key without showing it, and tests the model you pick. Then open any project and start:
+That one setup step installs everything, asks which service to use, takes your key without showing it, tests the model you pick, and adds the `joebot` command. Then open any project and start:
 
 ```bash
 cd ~/projects/my-app
 joebot
 ```
 
-The same steps work on Windows, macOS, Linux and Android (in Termux).
+The same steps work on Windows, macOS, Linux and Android (in Termux). To update, run `git pull` in the Joebot folder; anything new installs itself the next time you start it.
 
 ## Features
 
 * **Works on real code.** It searches, reads, edits and runs, for up to 8 steps per message.
-* **Asks first.** Every file write waits for your approval, and so does every command until you allow that exact one for the session. The card shows what will happen.
+* **Asks first.** Every file write waits for your approval, and so does every command until you allow that exact one for the session. The card shows the exact lines that change.
+* **Plans first, if you like.** `/plan` looks and proposes without touching anything, and `/go` carries the plan out.
+* **Takes it back.** `/undo` restores every file changed for your last message, even after a restart.
 * **Any model.** Bring your own service, key and model, or run a local one with no key at all.
 * **Keeps going.** List up to three models, and it moves to the next when one is busy or down.
 * **Remembers.** Saved chats can be reopened, and it keeps the facts you ask it to.
@@ -62,6 +62,10 @@ Leave out `JOEBOT_BASE_URL` to use OpenRouter, where Joebot uses only free model
 
 | Command | What it does |
 |---|---|
+| `/plan add a dark mode` | Propose a plan and change nothing |
+| `/go` | Carry the plan out |
+| `/undo` | Put back the files changed last |
+| `/review` | Look for bugs in your uncommitted changes |
 | `/model` | Show your models or put another one first |
 | `/chats`, `/resume 1` | List recent chats and reopen one |
 | `/permissions` | See what you have approved this session |
@@ -70,6 +74,16 @@ Leave out `JOEBOT_BASE_URL` to use OpenRouter, where Joebot uses only free model
 | `/help` | Everything else |
 
 The full list, with keyboard shortcuts, is in [commands and keys](docs/commands.md).
+
+For scripts, ask one question and get plain text back:
+
+```bash
+git diff | joebot -p "Write a commit message for this"
+```
+
+In this mode Joebot can read your project but cannot change it.
+
+Joebot also follows the project's `AGENTS.md`, the instruction file shared by many coding agents.
 
 ## Web page
 
