@@ -72,29 +72,59 @@ function lines(rows) {
 }
 
 function copyButton(text) {
-  const button = el('button', {type: 'button', class: 'copy'}, 'Copy');
+  const label = el('span', {}, 'Copy');
+  const button = el('button', {type: 'button', class: 'copy'}, icon('M9 9h11v11H9zM5 15H4V4h11v1'), label);
   button.addEventListener('click', async () => {
     try {
       await navigator.clipboard.writeText(text);
-      button.textContent = 'Copied';
-      announce('Code copied.');
+      label.textContent = 'Copied';
+      announce('Copied.');
     } catch {
-      button.textContent = 'Failed';
-      toast('The browser blocked copying. Select the code and copy it by hand.');
+      label.textContent = 'Failed';
+      toast('The browser blocked copying. Select the text and copy it by hand.');
     }
     setTimeout(() => {
-      button.textContent = 'Copy';
+      label.textContent = 'Copy';
     }, 2000);
   });
   return button;
 }
 
+const NAMES = {
+  js: 'JavaScript', javascript: 'JavaScript', jsx: 'JSX', ts: 'TypeScript', typescript: 'TypeScript', tsx: 'TSX', py: 'Python', python: 'Python',
+  sh: 'Shell', bash: 'Shell', shell: 'Shell', zsh: 'Shell', html: 'HTML', css: 'CSS', json: 'JSON', sql: 'SQL', kt: 'Kotlin', kotlin: 'Kotlin'
+};
+const HASH_COMMENTS = new Set(['Python', 'Shell']);
+const KEYWORDS = new Set(
+  ('and as async await break case catch class const continue def default delete do elif else except export extends false finally for from fun function if import in is let ' +
+    'new none not null or pass raise return select static switch this throw true try typeof undefined val var where while with yield').split(' ')
+);
+
+// Light colouring that works across languages: comments, text, numbers and
+// common keywords. Anything it does not know stays plain.
+function coloured(name, text) {
+  const comment = HASH_COMMENTS.has(name) ? '#.*' : '\\/\\/.*|\\/\\*[^]*?\\*\\/';
+  const tokens = new RegExp(`(${comment})|("(?:[^"\\\\\\n]|\\\\.)*"|'(?:[^'\\\\\\n]|\\\\.)*')|\\b(\\d[\\d.]*)\\b|([A-Za-z_]\\w*)`, 'g');
+  const out = [];
+  let from = 0;
+  for (const match of text.matchAll(tokens)) {
+    const kind = match[1] ? 'comment' : match[2] ? 'string' : match[3] ? 'number' : KEYWORDS.has(match[4].toLowerCase()) ? 'keyword' : null;
+    if (kind) {
+      out.push(text.slice(from, match.index), el('span', {class: kind}, match[0]));
+      from = match.index + match[0].length;
+    }
+  }
+  out.push(text.slice(from));
+  return out.filter(part => part !== '');
+}
+
 function codeBlock(language, text) {
+  const name = NAMES[String(language).toLowerCase()] || language || 'Code';
   return el(
     'div',
     {class: 'code'},
-    el('div', {class: 'code-head'}, el('span', {}, language || 'code'), copyButton(text)),
-    el('pre', {tabindex: '0'}, el('code', {}, text))
+    el('div', {class: 'code-head'}, el('span', {}, name), copyButton(text)),
+    el('pre', {tabindex: '0'}, el('code', {}, ...(name === 'Code' ? [text] : coloured(name, text))))
   );
 }
 
@@ -247,11 +277,11 @@ async function api(url, options = {}) {
   try {
     response = await fetch(url, {...options, headers: {'Content-Type': 'application/json'}});
   } catch {
-    throw new Error('The JOEBOT server is not answering. Check that npm start is still running in its terminal.');
+    throw new Error('The Joebot server is not answering. Check that npm start is still running in its terminal.');
   }
   const data = await response.json().catch(() => null);
   if (!response.ok || data === null) {
-    throw new Error(data?.error || `The JOEBOT server answered with status ${response.status}.`);
+    throw new Error(data?.error || `The Joebot server answered with status ${response.status}.`);
   }
   return data;
 }
@@ -271,15 +301,14 @@ function titleOf(chat) {
   return String(chat?.title || '').replace(/`{2,}.*$/, '').trim() || 'New chat';
 }
 
-// Today shows the time, older chats show the date.
-function when(value) {
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) {
-    return '';
+function groupOf(value) {
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const days = Math.ceil((midnight - new Date(value)) / 86400000);
+  if (Number.isNaN(days)) {
+    return 'Older';
   }
-  return date.toDateString() === new Date().toDateString()
-    ? date.toLocaleTimeString([], {hour: '2-digit', minute: '2-digit'})
-    : date.toLocaleDateString([], {day: 'numeric', month: 'short'});
+  return days <= 0 ? 'Today' : days === 1 ? 'Yesterday' : days <= 7 ? 'Last 7 days' : 'Older';
 }
 
 // ---------- Drawing ----------
@@ -288,37 +317,39 @@ function drawChats() {
   // Chats with no messages are leftovers of a first message that never got an answer.
   const chats = state.chats.filter(chat => (chat.messageCount ?? chat.messages?.length) > 0 || chat.id === state.chat?.id);
   if (!chats.length) {
-    $('chatList').replaceChildren(el('li', {class: 'history-empty'}, 'Your chats will appear here.'));
+    $('chatList').replaceChildren(el('p', {class: 'history-empty'}, 'Your chats will appear here.'));
     return;
   }
+  const groups = new Map();
+  for (const chat of chats) {
+    const name = groupOf(chat.updatedAt);
+    groups.set(name, [...(groups.get(name) || []), chat]);
+  }
   $('chatList').replaceChildren(
-    ...chats.map(chat => {
-      const current = chat.id === state.chat?.id;
-      const title = titleOf(chat);
-      const open = el(
-        'button',
-        {type: 'button', class: 'chat-open', title},
-        el('span', {class: 'title'}, title),
-        el('time', {datetime: chat.updatedAt || ''}, when(chat.updatedAt))
-      );
-      if (current) {
-        open.setAttribute('aria-current', 'page');
-      }
-      open.addEventListener('click', () => {
-        closeSidebar();
-        openChat(chat.id);
-      });
-      const remove = el('button', {type: 'button', class: 'chat-delete', 'aria-label': `Delete chat: ${title}`}, icon('M3 3l10 10M13 3L3 13'));
-      remove.addEventListener('click', () => deleteChat(chat));
-      return el('li', {class: current ? 'chat-item current' : 'chat-item'}, open, remove);
-    })
+    ...[...groups].flatMap(([name, items]) => [el('h2', {}, name), el('ul', {}, ...items.map(chatItem))])
   );
+}
+
+function chatItem(chat) {
+  const current = chat.id === state.chat?.id;
+  const title = titleOf(chat);
+  const open = el('button', {type: 'button', class: 'chat-open', title}, title);
+  if (current) {
+    open.setAttribute('aria-current', 'page');
+  }
+  open.addEventListener('click', () => {
+    closeSidebar();
+    openChat(chat.id);
+  });
+  const remove = el('button', {type: 'button', class: 'chat-delete', 'aria-label': `Delete chat: ${title}`}, icon('M7 7l10 10M17 7L7 17'));
+  remove.addEventListener('click', () => deleteChat(chat));
+  return el('li', {class: current ? 'chat-item current' : 'chat-item'}, open, remove);
 }
 
 function icon(path) {
   const space = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(space, 'svg');
-  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('aria-hidden', 'true');
   const line = document.createElementNS(space, 'path');
   line.setAttribute('d', path);
@@ -338,30 +369,27 @@ function said(text) {
 }
 
 function turn(kind, speaker, ...body) {
-  return el(
-    'div',
-    {class: `turn ${kind}`},
-    el('span', {class: 'mark', 'aria-hidden': 'true'}, kind === 'user' ? '\u276F' : ''),
-    el('div', {class: 'body'}, el('span', {class: 'sr'}, `${speaker}: `), ...body)
-  );
+  return el('div', {class: `turn ${kind}`}, el('span', {class: 'sr'}, `${speaker}: `), ...body);
+}
+
+function answer(text) {
+  return turn('assistant', 'Joebot', ...markdown(text), el('div', {class: 'actions'}, copyButton(text)));
 }
 
 function workingTurn() {
-  const node = turn('working', 'JOEBOT', el('span', {}, 'Thinking'));
-  node.querySelector('.mark').append(el('span', {class: 'cursor'}));
-  return node;
+  return turn('working', 'Joebot', el('span', {class: 'dots', 'aria-hidden': 'true'}, el('i'), el('i'), el('i')), el('span', {}, 'Thinking'));
 }
 
 function failedTurn(failed) {
   const again = el('button', {type: 'button', class: 'retry'}, 'Try again');
   again.addEventListener('click', () => send(failed.text));
-  return turn('failed', 'JOEBOT', el('p', {class: 'reason'}, failed.reason), again);
+  return turn('failed', 'Joebot', el('p', {class: 'reason'}, failed.reason), again);
 }
 
 function drawChat() {
   const id = state.chat?.id;
   const nodes = (state.chat?.messages || []).map(message =>
-    message.role === 'user' ? turn('user', 'You', ...said(message.content)) : turn('assistant', 'JOEBOT', ...markdown(message.content))
+    message.role === 'user' ? turn('user', 'You', ...said(message.content)) : answer(message.content)
   );
   if (id && state.pending?.chatId === id) {
     nodes.push(turn('user', 'You', ...said(state.pending.text)), workingTurn());
@@ -369,10 +397,12 @@ function drawChat() {
     nodes.push(turn('user', 'You', ...said(state.failed.text)), failedTurn(state.failed));
   }
   $('messages').replaceChildren(...nodes);
-  $('welcome').hidden = nodes.length > 0;
+  $('main').classList.toggle('home', !nodes.length);
+  $('messageInput').placeholder = nodes.length ? 'Reply to Joebot' : 'Ask anything, or paste an error';
+  resize();
   const title = titleOf(state.chat);
   $('chatTitle').textContent = title;
-  document.title = state.chat ? `${title} | JOEBOT` : 'JOEBOT';
+  document.title = state.chat ? `${title} | Joebot` : 'Joebot';
   refreshSend();
 }
 
@@ -480,7 +510,7 @@ async function send(text) {
   const id = state.pending.chatId;
   drawChat();
   toBottom();
-  announce('Message sent. JOEBOT is thinking.');
+  announce('Message sent. Joebot is thinking.');
 
   try {
     const result = await api(`/api/chats/${encodeURIComponent(id)}/messages`, {method: 'POST', body: JSON.stringify({message})});
@@ -491,9 +521,9 @@ async function send(text) {
       state.chat = result.chat;
       drawChat();
       toLastQuestion();
-      announce(`JOEBOT replied: ${result.reply}`);
+      announce(`Joebot replied: ${result.reply}`);
     } else {
-      toast(`JOEBOT answered in "${titleOf(result.chat)}".`);
+      toast(`Joebot answered in "${titleOf(result.chat)}".`);
     }
   } catch (error) {
     state.pending = null;
@@ -512,11 +542,16 @@ async function send(text) {
 
 // ---------- Connection ----------
 
+// "nvidia/nemotron-3-ultra:free" reads better as "nemotron-3-ultra, free".
+function shortModel(model) {
+  const [id, variant] = String(model || '').split('/').at(-1).split(':');
+  return variant === 'free' ? `${id}, free` : id;
+}
+
 function showConnection({provider, model}) {
-  const name = provider || 'No provider set';
-  $('status').className = 'status';
-  $('status').replaceChildren(el('dt', {}, 'Server running'), el('dd', {}, name), el('dd', {}, model || 'No model set'));
-  $('welcomeModel').textContent = model ? `${name} \u00B7 ${model}` : name;
+  $('status').hidden = true;
+  $('modelName').textContent = shortModel(model);
+  $('modelName').title = [model, provider].filter(Boolean).join(' on ');
 }
 
 async function loadStatus() {
@@ -524,8 +559,33 @@ async function loadStatus() {
     const status = await api('/api/status');
     showConnection(status.providers?.[0] || {});
   } catch (error) {
-    $('status').className = 'status down';
-    $('status').replaceChildren(el('dt', {}, 'Server not answering'), el('dd', {}, error.message));
+    $('status').hidden = false;
+    $('status').textContent = error.message;
+  }
+}
+
+// Anchored, so "My sister's name is Ada" does not greet the wrong person.
+const NAMED = /^(?:(?:my|their|his|her|(?:the )?user['\u2019]s) (?:first |full )?name is|(?:please )?call me|(?:the )?user (?:is called|is named|goes by)) (\p{Lu}[\p{L}'\u2019-]{1,20})/iu;
+
+// Joebot greets people by name once it has been told to remember it.
+function nameIn(memories) {
+  for (const memory of memories) {
+    const name = memory.match(NAMED)?.[1];
+    if (name) {
+      return name;
+    }
+  }
+  return '';
+}
+
+async function greet() {
+  const hour = new Date().getHours();
+  const time = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
+  const show = name => $('greeting').replaceChildren(name ? `${time}, ${name}.` : `${time}.`, el('br'), 'What are we solving?');
+  show('');
+  const name = nameIn((await api('/api/memory').catch(() => ({}))).memories || []);
+  if (name) {
+    show(name);
   }
 }
 
@@ -543,7 +603,7 @@ function confirmAction(title, text, action) {
 
 async function loadMemory() {
   let memories = [];
-  let note = 'Nothing saved yet. Tell JOEBOT to remember something in the terminal.';
+  let note = 'Nothing saved yet. Tell Joebot to remember something in the terminal.';
   try {
     memories = (await api('/api/memory')).memories || [];
   } catch (error) {
@@ -606,8 +666,8 @@ function closeSidebar() {
 
 function setTheme(theme) {
   document.documentElement.dataset.theme = theme;
-  $('themeButton').textContent = theme === 'light' ? 'Dark theme' : 'Light theme';
-  document.querySelector('meta[name="theme-color"]').content = theme === 'light' ? '#f7f9fc' : '#0a0e15';
+  $('themeLabel').textContent = theme === 'light' ? 'Dark theme' : 'Light theme';
+  document.querySelector('meta[name="theme-color"]').content = theme === 'light' ? '#f3f7fd' : '#101a2e';
 }
 
 function savedTheme() {
@@ -691,6 +751,7 @@ function start() {
 
   refreshSend();
   loadStatus();
+  greet();
   refreshChats()
     .then(() => {
       const latest = state.chats.find(chat => chat.messageCount > 0);

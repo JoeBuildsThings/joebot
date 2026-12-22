@@ -4,25 +4,16 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <!-- The page loads nothing from anywhere but this machine, and only its own script may run. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; form-action 'self'; base-uri 'none'">
-  <meta name="theme-color" content="#0a0e15">
-  <title>JOEBOT</title>
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-2 -1 12 12'%3E%3Cpath fill='%232EB9F5' d='M6 0h2v1h-2zM6 1h2v1h-2zM6 2h2v1h-2zM6 3h2v1h-2zM6 4h2v1h-2zM6 5h2v1h-2zM6 6h2v1h-2zM0 7h2v1h-2zM6 7h2v1h-2zM0 8h8v1h-8zM1 9h6v1h-6z'/%3E%3C/svg%3E">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src 'self' data:; font-src 'self'; form-action 'self'; base-uri 'none'">
+  <meta name="theme-color" content="#101a2e">
+  <title>Joebot</title>
+  <link rel="icon" type="image/svg+xml" href="/logo.svg">
+  <link rel="preload" href="/fonts/onest.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/style.css">
   <script src="/app.js" defer></script>
 </head>
 
 <body>
-
-<!-- The terminal's block letters, drawn once and reused through <use>. -->
-<svg width="0" height="0" class="sprite" aria-hidden="true" focusable="false">
-  <linearGradient id="markFill" x1="0" x2="57" y1="0" y2="0" gradientUnits="userSpaceOnUse">
-    <stop offset="0" class="mark-from"/><stop offset="1" class="mark-to"/>
-  </linearGradient>
-  <symbol id="mark" viewBox="0 0 57 10">
-    <path fill="url(#markFill)" shape-rendering="crispEdges" d="M6 0h2v1h-2zM6 1h2v1h-2zM6 2h2v1h-2zM6 3h2v1h-2zM6 4h2v1h-2zM6 5h2v1h-2zM6 6h2v1h-2zM0 7h2v1h-2zM6 7h2v1h-2zM0 8h8v1h-8zM1 9h6v1h-6zM11 0h6v1h-6zM10 1h8v1h-8zM10 2h2v1h-2zM16 2h2v1h-2zM10 3h2v1h-2zM16 3h2v1h-2zM10 4h2v1h-2zM16 4h2v1h-2zM10 5h2v1h-2zM16 5h2v1h-2zM10 6h2v1h-2zM16 6h2v1h-2zM10 7h2v1h-2zM16 7h2v1h-2zM10 8h8v1h-8zM11 9h6v1h-6zM20 0h7v1h-7zM20 1h7v1h-7zM20 2h2v1h-2zM20 3h2v1h-2zM20 4h6v1h-6zM20 5h6v1h-6zM20 6h2v1h-2zM20 7h2v1h-2zM20 8h7v1h-7zM20 9h7v1h-7zM29 0h7v1h-7zM29 1h8v1h-8zM29 2h2v1h-2zM35 2h2v1h-2zM29 3h2v1h-2zM35 3h2v1h-2zM29 4h7v1h-7zM29 5h7v1h-7zM29 6h2v1h-2zM35 6h2v1h-2zM29 7h2v1h-2zM35 7h2v1h-2zM29 8h8v1h-8zM29 9h7v1h-7zM40 0h6v1h-6zM39 1h8v1h-8zM39 2h2v1h-2zM45 2h2v1h-2zM39 3h2v1h-2zM45 3h2v1h-2zM39 4h2v1h-2zM45 4h2v1h-2zM39 5h2v1h-2zM45 5h2v1h-2zM39 6h2v1h-2zM45 6h2v1h-2zM39 7h2v1h-2zM45 7h2v1h-2zM39 8h8v1h-8zM40 9h6v1h-6zM49 0h8v1h-8zM49 1h8v1h-8zM52 2h2v1h-2zM52 3h2v1h-2zM52 4h2v1h-2zM52 5h2v1h-2zM52 6h2v1h-2zM52 7h2v1h-2zM52 8h2v1h-2zM52 9h2v1h-2z"/>
-  </symbol>
-</svg>
 
 <a class="skip" href="#messageInput">Skip to the message box</a>
 
@@ -33,28 +24,29 @@
   <aside class="sidebar" id="sidebar" aria-label="Chats and settings">
 
     <div class="sidebar-head">
-      <div class="wordmark">
-        <svg class="mark" role="img" aria-label="JOEBOT"><use href="#mark"/></svg>
-      </div>
+      <div class="brand"><img src="/logo.svg" width="36" height="36" alt="">Joebot</div>
       <button class="icon-button phone-only" id="closeSidebar" type="button" aria-label="Close menu">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
     </div>
 
     <button class="new-chat" id="newChat" type="button">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       New chat
     </button>
 
-    <nav class="history" aria-labelledby="historyLabel">
-      <h2 id="historyLabel">Chats</h2>
-      <ul id="chatList"></ul>
-    </nav>
+    <nav class="history" id="chatList" aria-label="Chats"></nav>
 
     <div class="sidebar-foot">
-      <button class="foot-button" id="memoryButton" type="button">Memory</button>
-      <button class="foot-button" id="themeButton" type="button">Light theme</button>
-      <dl class="status" id="status" aria-label="Connection"></dl>
+      <p class="status" id="status" hidden></p>
+      <button class="foot-button" id="memoryButton" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4h12v16l-6-4-6 4z"/></svg>
+        What Joebot remembers
+      </button>
+      <button class="foot-button" id="themeButton" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.400 1.400M17.600 17.600L19 19M19 5l-1.400 1.400M6.400 17.600L5 19"/></svg>
+        <span id="themeLabel">Light theme</span>
+      </button>
     </div>
 
   </aside>
@@ -63,45 +55,39 @@
 
     <header class="topbar">
       <button class="icon-button phone-only" id="openSidebar" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="sidebar">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2 4h12M2 8h12M2 12h12"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h16M4 16h10"/></svg>
       </button>
       <h1 id="chatTitle">New chat</h1>
       <button class="icon-button phone-only" id="newChatTop" type="button" aria-label="New chat">
-        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v12M2 8h12"/></svg>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
       </button>
     </header>
 
     <div class="scroller" id="scroller">
-
-      <section class="welcome" id="welcome" aria-label="Welcome" hidden>
-        <div class="welcome-brand">
-          <svg class="mark" role="img" aria-label="JOEBOT"><use href="#mark"/></svg>
-          <p class="welcome-model" id="welcomeModel"></p>
-        </div>
-        <p class="welcome-lead">Ask a question or paste something in.</p>
-        <ul class="starters" id="starters">
-          <li><button type="button" data-start="Explain this error and how to fix it:&#10;">Explain an error I paste in</button></li>
-          <li><button type="button" data-start="Review this code for bugs:&#10;">Review some code I paste in</button></li>
-          <li><button type="button" data-start="Help me think through this decision: ">Think through a decision with me</button></li>
-          <li><button type="button" data-start="Quiz me, one question at a time, on ">Quiz me on a topic</button></li>
-        </ul>
-        <p class="welcome-note">This page is chat only. To work with files and commands, run <code>joebot</code> in a project folder.</p>
-      </section>
-
       <div class="messages" id="messages"></div>
-
     </div>
+
+    <p class="greeting" id="greeting"></p>
 
     <form class="composer" id="composer">
       <div class="composer-box">
-        <span class="glyph" aria-hidden="true">&#10095;</span>
-        <textarea id="messageInput" rows="1" placeholder="Message JOEBOT" aria-label="Message JOEBOT" aria-describedby="composerHint"></textarea>
+        <textarea id="messageInput" rows="1" placeholder="Ask anything, or paste an error" aria-label="Message Joebot" aria-describedby="composerHint"></textarea>
+        <span class="model" id="modelName"></span>
         <button class="send" id="sendButton" type="submit" aria-label="Send message">
-          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 13.5V3M3.5 7.5L8 3l4.5 4.5"/></svg>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.500 11.500L12 5l6.500 6.500"/></svg>
         </button>
       </div>
-      <p class="hint" id="composerHint"><span class="keys">Enter to send, Shift and Enter for a new line. </span>JOEBOT can be wrong, so check what matters.</p>
+      <p class="hint" id="composerHint">Joebot can make mistakes, so check what matters.</p>
     </form>
+
+    <div class="starters" id="starters">
+      <button type="button" data-start="Explain this error and how to fix it:&#10;">Explain an error</button>
+      <button type="button" data-start="Review this code for bugs:&#10;">Review my code</button>
+      <button type="button" data-start="Help me think through this decision: ">Think through a decision</button>
+      <button type="button" data-start="Quiz me, one question at a time, on ">Quiz me</button>
+    </div>
+
+    <p class="note" id="homeNote">This page only chats. To let Joebot work on your files, run <code>joebot</code> in a project folder.</p>
 
   </main>
 
@@ -109,12 +95,12 @@
 
 <dialog id="memoryDialog" aria-labelledby="memoryTitle">
   <div class="dialog-head">
-    <h2 id="memoryTitle">Memory</h2>
+    <h2 id="memoryTitle">What Joebot remembers</h2>
     <button class="icon-button" id="closeMemory" type="button" aria-label="Close memory">
-      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3l10 10M13 3L3 13"/></svg>
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
     </button>
   </div>
-  <p class="dialog-text">What JOEBOT remembers in every chat.</p>
+  <p class="dialog-text">Joebot uses these in every chat.</p>
   <ul id="memoryList" class="memory-list"></ul>
   <button class="danger" id="clearMemory" type="button" hidden>Forget everything</button>
 </dialog>

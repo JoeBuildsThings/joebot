@@ -19,7 +19,7 @@ class Node {
   addEventListener() {}
 }
 
-const context = vm.createContext({URL, document: {createElement: tag => new Node(tag), getElementById: () => null}});
+const context = vm.createContext({URL, document: {createElement: tag => new Node(tag), createElementNS: (space, tag) => new Node(tag), getElementById: () => null}});
 vm.runInContext(read('app.js'), context);
 
 function render(source) {
@@ -66,7 +66,32 @@ test('the page never writes raw HTML and loads nothing from outside', () => {
   assert.doesNotMatch(read('app.js'), /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\b/);
   const loaded = [...read('index.html').matchAll(/<(?:script|link|img)[^>]*\s(?:src|href)="([^"]+)"/g)].map(match => match[1]);
   assert.ok(loaded.length >= 3);
-  assert.ok(loaded.every(url => url.startsWith('/') || url.startsWith('data:')), loaded.join(' '));
-  assert.doesNotMatch(read('style.css'), /@import|url\(/);
+  assert.ok(loaded.every(url => /^\/[^/]/.test(url)), loaded.join(' '));
+  assert.doesNotMatch(read('style.css'), /@import/);
+  const files = [...read('style.css').matchAll(/url\(["']?([^"')]+)/g)].map(match => match[1]);
+  assert.ok(files.every(url => /^\/[^/]/.test(url)), files.join(' '));
+  for (const url of [...files, '/logo.svg']) {
+    assert.ok(fs.existsSync(new URL(`../public${url}`, import.meta.url)), url);
+  }
   assert.match(read('index.html'), /default-src 'none'; script-src 'self'/);
+});
+
+test('colouring code never changes its text', () => {
+  const sources = [
+    ['js', 'const a = "x // not a comment"; // note\nreturn a1 <= 2.5;'],
+    ['py', "def f(x):  # it's fine\n    return 'a' + \"b\""],
+    ['', 'plain "text" 1 if'],
+    ['js', '/* open'],
+    ['js', '"'.repeat(5000)]
+  ];
+  for (const [language, source] of sources) {
+    const [block] = render(`\`\`\`${language}\n${source}\n\`\`\``);
+    assert.equal(text(all([block], 'pre')[0]), source);
+  }
+});
+
+test('the greeting uses only the owner\'s name', () => {
+  assert.equal(context.nameIn(['Likes tea', 'My name is Joe']), 'Joe');
+  assert.equal(context.nameIn(["User's name is Ada, a student"]), 'Ada');
+  assert.equal(context.nameIn(["My sister's name is Ada", 'Has a dog called Rex', '<b>']), '');
 });
