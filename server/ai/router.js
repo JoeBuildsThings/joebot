@@ -6,7 +6,8 @@ import {skillsBlock} from './skills.js';
 import {instructionsBlock} from './instructions.js';
 import {estimateTokens, fitMessages} from './context.js';
 
-import * as openrouter from './providers/openrouter.js';
+import endpoint from '../config/endpoint.js';
+import * as chat from './providers/chat.js';
 
 const TIMEOUT_MS = Number(process.env.JOEBOT_TIMEOUT_MS) || 90000;
 
@@ -31,9 +32,9 @@ function buildMemoryBlock() {
 function runtimeBlock(list) {
   const [first, ...rest] = list.map(item => item.model);
   const fallback = rest.length
-    ? ` If it is busy or down, OpenRouter answers with the next model in this list instead: ${rest.join(', ')}.`
+    ? ` If it is busy or down, the next model in this list answers instead: ${rest.join(', ')}.`
     : '';
-  return `RUNTIME\nYou run on OpenRouter, model ${first}.${fallback} If asked which model you are, say this.`;
+  return `RUNTIME\nYou run on ${endpoint.name}, model ${first}.${fallback} If asked which model you are, say this.`;
 }
 
 function buildSystemPrompt(systemAddition = '', list) {
@@ -103,30 +104,54 @@ export async function generate({
       }
     : undefined;
 
+  // OpenRouter moves down the list itself in one request. Any other service
+  // takes one model at a time, so JOEBOT moves down the list here.
+  const ids = list.map(item => item.model);
+  const attempts = endpoint.openrouter ? [ids] : ids.map(id => [id]);
+
   if (debug) {
-    console.log(`[JOEBOT DEBUG] OpenRouter models ${list.map(item => item.model).join(', ')}`);
+    console.log(`[JOEBOT DEBUG] ${endpoint.name} models ${ids.join(', ')}`);
+  }
+
+  async function attempt() {
+    for (const [index, models] of attempts.entries()) {
+      try {
+        const result = await chat.generate({
+          models,
+          messages: finalMessages,
+          tools,
+          toolChoice,
+          onText: wrapped,
+          signal: callSignal
+        });
+        assertValidProviderResult(result, endpoint.name);
+        return {result, asked: models[0]};
+      } catch (error) {
+        const busy = [404, 408, 429].includes(error.status) || error.status >= 500;
+        if (!busy || index === attempts.length - 1 || callSignal.aborted) {
+          throw error;
+        }
+        if (streamed && onReset) {
+          onReset();
+        }
+        streamed = false;
+      }
+    }
   }
 
   try {
-    const result = await openrouter.generate({
-      models: list.map(item => item.model),
-      messages: finalMessages,
-      tools,
-      toolChoice,
-      onText: wrapped,
-      signal: callSignal
-    });
+    const {result, asked} = await attempt();
 
-    assertValidProviderResult(result, 'OpenRouter');
-
-    const answered = result.model || list[0].model;
+    // Services often answer with a dated or renamed id, so outside OpenRouter
+    // the id that was asked for is the reliable one.
+    const answered = endpoint.openrouter ? result.model || asked : asked;
     return {
       reply: result.reply || '',
       toolCalls: result.toolCalls || [],
       raw: result.raw || null,
-      provider: 'openrouter',
+      provider: endpoint.name,
       model: answered,
-      // OpenRouter fell back when a model other than the first one answered.
+      // Set when a model other than the first one answered.
       skipped: answered === list[0].model ? null : list[0].model
     };
   } catch (error) {
@@ -137,10 +162,10 @@ export async function generate({
       onReset();
     }
     const message = timeout.aborted
-      ? `OpenRouter did not answer within ${Math.round(TIMEOUT_MS / 1000)} seconds. Try again, or raise JOEBOT_TIMEOUT_MS.`
+      ? `${endpoint.name} did not answer within ${Math.round(TIMEOUT_MS / 1000)} seconds. Try again, or raise JOEBOT_TIMEOUT_MS.`
       : String(error.message);
     if (debug) {
-      console.log(`[JOEBOT DEBUG] OpenRouter failed: ${error.message}`);
+      console.log(`[JOEBOT DEBUG] ${endpoint.name} failed: ${error.message}`);
     }
     const failure = new Error(message);
     failure.code = 'MODEL_FAILED';
@@ -151,5 +176,5 @@ export async function generate({
 
 // Free model requests left today, through the router like every model call.
 export function quota(options) {
-  return openrouter.quota(options);
+  return chat.quota(options);
 }

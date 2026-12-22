@@ -17,12 +17,9 @@ export function sessionKey(request) {
     return `run_command:${command}`;
   }
 
-  if (tool === 'write_file') {
-    const target = String(args.path || '').trim();
-    return target ? `write_file:${target}` : null;
-  }
-
-  if (tool === 'save_skill') {
+  // Each write carries different content, and approving one says nothing
+  // about the next, so these always show the card.
+  if (tool === 'write_file' || tool === 'save_skill') {
     return null;
   }
 

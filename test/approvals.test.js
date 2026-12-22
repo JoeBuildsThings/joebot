@@ -15,8 +15,8 @@ test('chained or redirected commands get no session option', () => {
   }
 });
 
-test('write_file approval is per path and save_skill always asks', () => {
-  assert.equal(sessionKey({tool: 'write_file', arguments: {path: 'a.js'}}), 'write_file:a.js');
+test('write_file and save_skill always ask, since their content differs each time', () => {
+  assert.equal(sessionKey({tool: 'write_file', arguments: {path: 'a.js', content: 'x'}}), null);
   assert.equal(sessionKey({tool: 'save_skill', arguments: {name: 'notes'}}), null);
   assert.deepEqual(decisionsFor(null), ['once', 'deny']);
 });

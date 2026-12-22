@@ -111,17 +111,71 @@ export async function readTextFile(target, maxBytes = MAX_TEXT_BYTES) {
   return buffer.toString('utf8');
 }
 
+// The most characters of one read_file result, as JSON, that enter history.
+// read_file ends its page early to stay inside this, because cutting the
+// result later dropped lines the header still claimed were there.
+export const READ_RESULT_CHARS = 8000;
+// Room for the header, the closing note and the other result fields.
+const READ_OVERHEAD_CHARS = 600;
+
+// Length of text once it is inside a JSON string, without the quotes.
+function jsonLength(text) {
+  return JSON.stringify(text).length - 2;
+}
+
+// The longest start of text whose JSON form fits in room characters.
+function fitJson(text, room) {
+  let low = 0;
+  let high = text.length;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    if (jsonLength(text.slice(0, middle)) <= room) {
+      low = middle;
+    } else {
+      high = middle - 1;
+    }
+  }
+  // Never split a surrogate pair.
+  const last = text.charCodeAt(low - 1);
+  return text.slice(0, last >= 0xd800 && last <= 0xdbff ? low - 1 : low);
+}
+
 export async function readFile(inputPath, startLine = 1, endLine) {
   const target = await resolveSafePath(inputPath);
   const text = await readTextFile(target);
   const all = text.split('\n');
   const total = all.length;
-  const from = Math.max(1, Number(startLine) || 1);
-  const to = Math.min(total, Number(endLine) || total, from + MAX_READ_LINES);
-  const body = ['', ...all]
-    .slice(from, to + 1)
-    .map((line, i) => (from + i) + ': ' + line)
-    .join('\n');
+  const from = Math.min(total, Math.max(1, Math.floor(Number(startLine)) || 1));
+  const last = Math.min(total, Number(endLine) || total, from + MAX_READ_LINES);
+  const room = Math.max(1000, READ_RESULT_CHARS - READ_OVERHEAD_CHARS - jsonLength(String(inputPath)));
+
+  const rows = [];
+  let used = 0;
+  let to = from - 1;
+  let cutNote = '';
+
+  while (to < last) {
+    const row = `${to + 1}: ${all[to]}`;
+    const size = jsonLength(row) + 2;
+
+    if (used + size > room) {
+      if (rows.length) {
+        break;
+      }
+      // One line is longer than a whole page: show its start and say so.
+      const part = fitJson(row, room);
+      const shown = part.length - `${to + 1}: `.length;
+      rows.push(part);
+      cutNote = `[Line ${to + 1} is too long to show in full: the first ${shown} of ${all[to].length} characters are below. Do not rewrite this file from this read.]\n`;
+      to++;
+      break;
+    }
+
+    rows.push(row);
+    used += size;
+    to++;
+  }
+
   // Say up front whether this is the whole file: a note only at the end was
   // skimmed past and files were summarized from their first page.
   const header =
@@ -129,7 +183,14 @@ export async function readFile(inputPath, startLine = 1, endLine) {
       ? `[Lines ${from} to ${to} of ${total}. More lines remain: call read_file with start_line ${to + 1} before summarizing the whole file.]\n`
       : `[Lines ${from} to ${to} of ${total}, the end of the file.]\n`;
   const more = to < total ? `\n[More lines remain from ${to + 1}.]` : '';
-  return {path: inputPath, content: header + body + more, totalLines: total, complete: to >= total};
+
+  return {
+    path: inputPath,
+    content: header + cutNote + rows.join('\n') + more,
+    totalLines: total,
+    // True only when this one result holds the entire file.
+    complete: from === 1 && to >= total && !cutNote
+  };
 }
 
 export async function writeFile(inputPath, content) {

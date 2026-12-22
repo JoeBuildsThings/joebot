@@ -3,6 +3,7 @@ import {Box, Static, useApp, useInput, render} from 'ink';
 import {listSkills} from '../../server/ai/skills.js';
 import {listSessions, loadSession, saveSession, newSessionId, ago} from '../sessions.js';
 import {sessionKey, decisionsFor} from '../approvals.js';
+import endpoint from '../../server/config/endpoint.js';
 import {g} from './glyphs.js';
 import {platformName, asciiOnly, dumbTerminal, projectRootProblem} from '../../server/platform.js';
 
@@ -540,9 +541,9 @@ function App() {
           });
           say(
             command,
-            `Free OpenRouter models, tried top to bottom:\n${rows.join('\n')}\n\n` +
+            `Models on ${endpoint.name}, tried top to bottom:\n${rows.join('\n')}\n\n` +
               'Put one first with /model 2. Restore the default order with /model auto.\n' +
-              'Change the list with OPENROUTER_MODEL and OPENROUTER_FALLBACKS in .env.'
+              'Change the service, key or models with npm run setup in the joebot folder.'
           );
           return;
         }
@@ -566,6 +567,10 @@ function App() {
         try {
           const {quota} = await import('../../server/ai/router.js');
           const daily = await quota({signal: AbortSignal.timeout(15000)});
+          if (daily?.unsupported) {
+            say(command, `JOEBOT can only read usage from OpenRouter. Check your ${daily.name} account for yours.`);
+            return;
+          }
           say(
             command,
             daily
@@ -604,7 +609,7 @@ function App() {
         say(
           command,
           `Model: ${meta.model || 'none yet, send a message first'}\n` +
-            `Provider: OpenRouter, free models only\n` +
+            `Service: ${endpoint.name}${endpoint.openrouter && !endpoint.allowPaid ? ', free models only' : ''}\n` +
             `Context: about ${formatTokens(agent?.getContextTokens?.() || 0)} tokens in ${agent?.getContextSize?.() || 0} messages. Older turns are trimmed automatically.`
         );
         return;
@@ -652,7 +657,10 @@ function App() {
           command,
           [
             `Node: ${process.versions.node}, on ${platformName}`,
-            has('OPENROUTER_API_KEY') ? 'OpenRouter key: set' : 'OpenRouter key: missing. JOEBOT cannot answer until OPENROUTER_API_KEY is in .env.',
+            `Model service: ${endpoint.name}${endpoint.base ? `, ${endpoint.base}` : ''}`,
+            endpoint.problem
+              ? `Model setup: not ready. ${endpoint.problem}`
+              : `Model setup: ready, ${endpoint.key ? `${endpoint.keyName} is set` : 'no key needed for a local server'}`,
             has('TAVILY_API_KEY') ? 'Web search: on' : 'Web search: off. Add TAVILY_API_KEY to .env to turn it on.',
             projectRootProblem ? `File tools: off. ${projectRootProblem}` : `File tools: on, limited to ${process.cwd()}`,
             `Terminal: ${cols} by ${rows}, ${dumbTerminal ? 'dumb' : process.env.NO_COLOR ? 'no colour' : 'colour'}, ${asciiOnly ? 'ASCII' : 'Unicode'}`,
@@ -734,7 +742,7 @@ function App() {
 
   const tokens = agent?.getContextTokens?.() || 0;
   const status = [
-    meta.model ? (layout.compact ? meta.model.split('/').pop() : meta.model) : 'OpenRouter',
+    meta.model ? (layout.compact ? meta.model.split('/').pop() : meta.model) : endpoint.name,
     tokens ? `${formatTokens(tokens)} ctx` : null
   ]
     .filter(Boolean)
@@ -758,15 +766,18 @@ function App() {
         ) : null}
 
         <PromptBox
+          status={status}
           text={editor.text}
           cursor={editor.cursor}
           active={!approval}
-          placeholder={busy ? 'Working. Type ahead, or press Esc to stop' : 'Message JOEBOT'}
+          placeholder={approval ? 'Answer the question above first' : busy ? 'Working. Type ahead, or press Esc to stop' : 'Message JOEBOT'}
         />
 
-        {!approval ? <CommandMenu matches={matches} selected={selected} /> : null}
-
-        <Footer status={status} approval={Boolean(approval)} notice={notice} />
+        {matches.length && !approval && !notice ? (
+          <CommandMenu matches={matches} selected={selected} />
+        ) : (
+          <Footer approval={Boolean(approval)} notice={notice} />
+        )}
       </Box>
     </LayoutContext.Provider>
   );

@@ -3,6 +3,7 @@ import fs from 'fs';
 import path from 'path';
 import {fileURLToPath} from 'url';
 import {generate} from '../server/ai/router.js';
+import {READ_RESULT_CHARS} from '../server/tools/filesystem.js';
 import {tools, executeTool, getToolDefinitions} from '../server/tools/index.js';
 import {fitMessages, totalTokens, truncateToolResult} from '../server/ai/context.js';
 import {cleanDashes} from '../server/ai/style.js';
@@ -10,8 +11,8 @@ import {cleanDashes} from '../server/ai/style.js';
 const MAX_STEPS = 8;
 // Tool output is cut before it enters history so one big result cannot
 // grow every later request. The router trims further per provider budget.
+// read_file fits its own limit, READ_RESULT_CHARS, so its text is never cut.
 const MAX_TOOL_RESULT_CHARS = 4000;
-const MAX_READ_FILE_CHARS = 8000;
 const MAX_HISTORY_TOKENS = 60000;
 
 const AGENT_INSTRUCTIONS = `DEV MODE RULES (only when Joe is working on code, files or commands)
@@ -267,7 +268,7 @@ class Agent {
           role: 'tool',
           tool_call_id: call.id,
           name,
-          content: truncateToolResult(toolResult, name === 'read_file' ? MAX_READ_FILE_CHARS : MAX_TOOL_RESULT_CHARS)
+          content: truncateToolResult(toolResult, name === 'read_file' ? READ_RESULT_CHARS : MAX_TOOL_RESULT_CHARS)
         });
       }
 

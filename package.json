@@ -1,10 +1,11 @@
 {
   "name": "joebot",
   "version": "1.0.0",
-  "description": "A personal AI assistant for the terminal, on free OpenRouter models. Approval gated file and shell tools, web search, and the same code on Android (Termux) and laptops.",
+  "description": "A personal AI assistant for the terminal, on Windows, macOS, Linux and Android. Use any OpenAI compatible service, key and model. File and shell tools ask before they change anything.",
   "main": "server/index.js",
   "scripts": {
     "test": "node test/run.mjs",
+    "setup": "node scripts/setup.mjs",
     "models": "node scripts/models.mjs",
     "start": "node server/index.js",
     "dev": "node --watch server/index.js"
@@ -21,7 +22,9 @@
     "termux",
     "android",
     "openrouter",
-    "free-models"
+    "free-models",
+    "openai-compatible",
+    "ollama"
   ],
   "author": "Adebiyi Joseph Ayomide",
   "license": "ISC",

@@ -7,7 +7,7 @@ export const isTermux =
   Boolean(process.env.TERMUX_VERSION) ||
   String(process.env.PREFIX || '').includes('com.termux');
 export const platformName = isTermux
-  ? 'Termux on Android'
+  ? 'Android'
   : isWindows
     ? 'Windows'
     : process.platform === 'darwin'
