@@ -2,11 +2,11 @@
 
 ## Project
 
-joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling agent. OpenRouter is the only model provider, free models only (ids ending in :free). The model list lives in server/config/models.js and is sent as OpenRouter's models array, so OpenRouter itself fails over between them.
+joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling agent. It works with any service that speaks the OpenAI chat format. The address and key come from server/config/endpoint.js and the model list from server/config/models.js. With no JOEBOT_BASE_URL it uses OpenRouter with free models. OpenRouter fails over between models itself; for other services server/ai/router.js does it.
 
 ## Environment constraints
 
-* Runs in Termux on Android and on a Linux laptop (zsh, 4 GB RAM, 2 cores). Both must work from the same code and the same npm ci.
+* Runs on Windows, macOS, Linux and Android (Termux), down to 4 GB RAM and 2 cores. All must work from the same code and the same npm ci. CI covers the first three.
 * Prefer short commands that are easy to paste and rerun. File edits use cat with EOF heredocs.
 * Assume no nano or vim workflow and no mouse.
 
@@ -19,14 +19,15 @@ joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling a
 ## Architecture rules
 
 - server/ai/router.js is the single entry point for model calls. Never call a provider file directly from elsewhere.
-- server/ai/providers/openrouter.js must return {reply, toolCalls, raw, model} or throw an Error whose message is ready to show the user.
-- Tool schemas are defined once in server/tools/index.js in OpenAI function calling format, which OpenRouter accepts as is.
+- server/ai/providers/chat.js must return {reply, toolCalls, raw, model} or throw an Error whose message is ready to show the user.
+- Tool schemas are defined once in server/tools/index.js in OpenAI function calling format, which every supported service accepts as is.
 - Filesystem access is sandboxed. Do not widen file or shell access without an explicit instruction, and log the change in this file when it happens.
 
 ## Known constraints in progress
 
-* Free tier limits: 20 requests a minute, and 50 a day (1000 a day after 10 dollars of lifetime credit purchases). Every agent step is one request, so keep tool loops short.
-* Never add a model id without :free, and never mix a paid model into the fallback list: OpenRouter bills the model that answers.
+* OpenRouter free tier limits: 20 requests a minute, and 50 a day (1000 a day after 10 dollars of lifetime credit purchases). Every agent step is one request, so keep tool loops short.
+* The built in OpenRouter defaults must stay free (ids ending in :free). Paid ids there need JOEBOT_ALLOW_PAID=1, because OpenRouter bills the model that answers.
+* Never send a key to a service it was not made for, and never over plain http except to a local server.
 
 ## Before committing
 
@@ -35,5 +36,6 @@ joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling a
 
 ## Change log
 
+- 2026-12-22: Any OpenAI compatible service, key and model can be used, at the owner's request. npm run setup writes the settings.
 - 2026-12-19: xAI Grok, Groq, Gemini and Puter providers removed at the owner's request. OpenRouter is the only provider. npm run providers became npm run models.
 - 2026-12-19: Composio app actions removed at the owner's request. Tavily web search is the only outside service besides OpenRouter.

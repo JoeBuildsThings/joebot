@@ -2,10 +2,10 @@
 
 [![Tests](https://github.com/JoeBuildsThings/joebot/actions/workflows/test.yml/badge.svg)](https://github.com/JoeBuildsThings/joebot/actions/workflows/test.yml)
 ![Node](https://img.shields.io/badge/node-%E2%89%A520.12-339933)
-![Platforms](https://img.shields.io/badge/runs%20on-Android%20(Termux)%20%7C%20Linux%20%7C%20macOS%20%7C%20Windows-4D9DFF)
+![Platforms](https://img.shields.io/badge/runs%20on-Windows%20%7C%20macOS%20%7C%20Linux%20%7C%20Android-4D9DFF)
 [![License: ISC](https://img.shields.io/badge/license-ISC-blue)](LICENSE)
 
-A personal AI assistant for the terminal. JOEBOT talks like a person, reads and searches your code, runs shell commands when you approve them, and searches the web. It runs on free OpenRouter models, and the same code runs on an Android phone in Termux and on a laptop.
+A personal AI assistant for the terminal. JOEBOT talks like a person, reads and searches your code, runs shell commands when you approve them, and searches the web. Plug in any OpenAI compatible service, key and model, or start free on OpenRouter. The same code runs on Windows, macOS, Linux and Android.
 
 <p align="center">
   <img src="assets/screenshot.png" alt="JOEBOT in a laptop terminal: it lists the test folder with a tool and answers" width="72%">
@@ -33,85 +33,89 @@ A personal AI assistant for the terminal. JOEBOT talks like a person, reads and 
 * **Conversation first.** It answers everyday questions in plain sentences, and switches to tools only when you are working on code, files or commands.
 * **Tool calling agent.** The model chooses tools, JOEBOT runs them and feeds the results back, for up to 8 steps per message.
 * **Approval before change.** Reading and searching run on their own. Writing a file or running a command waits for a keypress on an approval card.
-* **Free by design.** Only OpenRouter models whose ids end in `:free` are allowed. JOEBOT refuses paid ids before it sends anything.
-* **Automatic failover.** Up to three free models are sent with every request, and OpenRouter switches to the next one when a model is busy or down.
+* **Bring your own model.** Use OpenRouter, OpenAI, Gemini, Groq, Anthropic, a local Ollama server, or any other service that speaks the OpenAI chat format.
+* **Free by default.** On OpenRouter, JOEBOT uses free models and refuses paid ones unless you allow them.
+* **Automatic failover.** List up to three models, and JOEBOT moves to the next one when a model is busy or down.
 * **One codebase, any screen.** The layout adapts from a 40 column phone to a wide laptop terminal, falls back to ASCII on limited terminals, and respects `NO_COLOR`.
 * **Memory and saved chats.** It remembers what you ask it to, and every chat can be reopened with `/resume`.
 
 ## Requirements
 
-| | Minimum |
-|---|---|
-| Node.js | 20.12 or newer (22 recommended) |
-| OpenRouter | A free account and API key |
-| Phone | Android with [Termux](https://termux.dev) from F-Droid or GitHub |
-| Laptop | Linux, macOS or Windows; 4 GB of RAM is enough |
+* **Node.js 20.12 or newer** (22 recommended)
+* **Git**
+* **An API key** for the service you choose. A free OpenRouter key works, and a local Ollama server needs none.
 
-Tavily (web search) is optional.
+It runs in any terminal on Windows, macOS, Linux and Android. 4 GB of RAM is enough. Tavily (web search) is optional.
 
 ## Installation
 
-**1. Install Node.js**
+**1. Install Node.js and Git**
 
-On a laptop, use nvm. Distribution packages such as `apt install nodejs` are often too old.
+| System | How |
+|---|---|
+| Windows | `winget install OpenJS.NodeJS.LTS Git.Git`, or the installers from [nodejs.org](https://nodejs.org) and [git-scm.com](https://git-scm.com) |
+| macOS | `brew install node git`, or the installer from [nodejs.org](https://nodejs.org) |
+| Linux | [nvm](https://github.com/nvm-sh/nvm), then `nvm install 22`. Packages such as `apt install nodejs` are often too old |
+| Android | In [Termux](https://termux.dev) from F-Droid or GitHub: `pkg install nodejs-lts git` |
 
-```bash
-curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.3/install.sh | bash
-# open a new terminal, then
-nvm install 22
-```
+**2. Clone, install, set up**
 
-On Termux:
-
-```bash
-pkg install nodejs-lts git
-```
-
-**2. Install JOEBOT**
-
-The same steps work on both:
+The same commands on every system:
 
 ```bash
-git clone https://github.com/JoeBuildsThings/joebot.git ~/joebot
-cd ~/joebot
+git clone https://github.com/JoeBuildsThings/joebot.git
+cd joebot
 npm ci
+npm run setup
 npm link
 ```
 
-`npm link` makes the `joebot` command available everywhere.
+`npm ci` installs everything JOEBOT needs. `npm run setup` asks which service to use, takes your key without showing it, lists the models, and tests the one you pick. `npm link` makes the `joebot` command available everywhere.
 
-**3. Add your key**
+**3. Start it**
 
-```bash
-cp .env.example .env
-chmod 600 .env
-```
-
-Open `.env` and set `OPENROUTER_API_KEY`. To move your keys to another device, copy `.env` directly (for example with `scp`); never commit it.
-
-**4. Check the setup**
-
-```bash
-joebot
-```
-
-Then type `/doctor`. It reports the Node version, which keys are set (never their values), whether file tools are on, and what your terminal supports.
+Go to a project folder and type `joebot`. If something is off, `/doctor` says what.
 
 ## Configuration
 
-All settings live in `.env` in the JOEBOT folder. See [`.env.example`](.env.example).
+`npm run setup` writes your settings to `.env` in the JOEBOT folder. Run it again to switch service, key or model. You can also copy [`.env.example`](.env.example) to `.env` and edit it by hand. Never commit `.env`.
 
-| Variable | Required | Purpose |
-|---|---|---|
-| `OPENROUTER_API_KEY` | Yes | Your OpenRouter key. |
-| `OPENROUTER_MODEL` | No | Replaces the first model. Must end in `:free`. |
-| `OPENROUTER_FALLBACKS` | No | Comma separated fallback models, up to two. Set it empty for none. |
-| `TAVILY_API_KEY` | No | Turns on web search. |
-| `JOEBOT_TIMEOUT_MS` | No | How long to wait for a reply. Default 90000. |
-| `JOEBOT_INPUT_TOKENS` | No | Largest prompt sent per request. Default 60000. |
-| `JOEBOT_ASCII` | No | Set to `1` to force plain ASCII drawing. |
+### Any service, key and model
 
-The default models are `nvidia/nemotron-3-ultra-550b-a55b:free`, then `z-ai/glm-5.3:free`, then `google/gemma-4-31b-it:free`. Free models come and go on OpenRouter; check the current list at [openrouter.ai/models](https://openrouter.ai/models?max_price=0) and update `.env` if one disappears.
+```bash
+JOEBOT_BASE_URL=https://api.openai.com/v1
+JOEBOT_API_KEY=your key
+JOEBOT_MODEL=the model id
+```
+
+| Service | `JOEBOT_BASE_URL` |
+|---|---|
+| OpenRouter | leave it out |
+| OpenAI | `https://api.openai.com/v1` |
+| Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` |
+| Groq | `https://api.groq.com/openai/v1` |
+| Anthropic | `https://api.anthropic.com/v1` |
+| Ollama | `http://localhost:11434/v1` (no key needed) |
+| LM Studio | `http://localhost:1234/v1` (no key needed) |
+
+Pick a model that supports tool calling, or JOEBOT can chat but cannot read files or run commands. Your provider bills you for paid models.
+
+### All settings
+
+| Variable | Purpose |
+|---|---|
+| `JOEBOT_BASE_URL` | The service address. Leave it out for OpenRouter. |
+| `JOEBOT_API_KEY` | The key for that service. `OPENROUTER_API_KEY` still works for OpenRouter. |
+| `JOEBOT_MODEL` | The first model to use. Optional on OpenRouter, which has free defaults. |
+| `JOEBOT_FALLBACKS` | Up to two more models, comma separated, tried when the first is busy. |
+| `JOEBOT_ALLOW_PAID` | OpenRouter only. Set to `1` to allow models that cost credit. |
+| `TAVILY_API_KEY` | Turns on web search. |
+| `JOEBOT_TIMEOUT_MS` | How long to wait for a reply. Default 90000. |
+| `JOEBOT_COMMAND_TIMEOUT_MS` | How long a shell command may run. Default 30000. |
+| `JOEBOT_INPUT_TOKENS` | Largest prompt sent per request. Default 60000. Lower it for a small local model. |
+| `JOEBOT_ASCII` | Set to `1` to force plain ASCII drawing. |
+
+The free OpenRouter defaults are `nvidia/nemotron-3-ultra-550b-a55b:free`, then `z-ai/glm-5.3:free`, then `google/gemma-4-31b-it:free`. Free models come and go; run `npm run models` to see which of yours answer.
 
 **Standing instructions.** Put instructions you want JOEBOT to always follow in `~/.joebot/JOEBOT.md` (every folder) or `JOEBOT.md` in a project folder.
 
@@ -132,7 +136,7 @@ File and shell tools are limited to that folder. Starting in your home folder tu
 |---|---|
 | `/help` | Show commands and keys |
 | `/model` | List the models; `/model 2` puts one first, `/model auto` restores the order |
-| `/usage` | Show free requests left today |
+| `/usage` | Show free requests left today, on OpenRouter |
 | `/status` | Show the model and context size |
 | `/chats`, `/resume 1` | List recent chats and reopen one |
 | `/new`, `/clear` | Start a new chat; `/clear` also clears the screen |
@@ -144,7 +148,7 @@ File and shell tools are limited to that folder. Starting in your home folder tu
 
 ### Keys
 
-Every key is on a normal keyboard and on the Termux extra keys row.
+Every key is on a normal keyboard and on a phone terminal's extra keys row.
 
 | Key | Action |
 |---|---|
@@ -168,7 +172,7 @@ Then open http://127.0.0.1:8765. It is chat only: it sends no tools to the model
 ## How it works
 
 ```text
- you ──> agent loop ──> router ──> OpenRouter ──> model 1, else 2, else 3
+ you ──> agent loop ──> router ──> your service ──> model 1, else 2, else 3
             │   ^
             v   │
           tools ── reads run on their own
@@ -177,16 +181,16 @@ Then open http://127.0.0.1:8765. It is chat only: it sends no tools to the model
 
 1. Your message goes to the agent loop (`cli/agent.js`) with the tool definitions.
 2. The router (`server/ai/router.js`) builds the prompt, fits the history to the token budget, and sends one request with the model list.
-3. OpenRouter answers from the first available free model, streaming the reply back.
+3. The first available model answers, streaming the reply back.
 4. If the model asks for a tool, JOEBOT runs it (after approval when needed) and sends the result back. This repeats until there is a final answer, or 8 steps.
 
 | Path | Contents |
 |---|---|
 | `bin/` | The `joebot` launcher |
 | `cli/` | Agent loop, approvals, saved chats, and the Ink terminal interface |
-| `server/ai/` | Router, OpenRouter client, personality, memory, skills |
+| `server/ai/` | Router, model client, personality, memory, skills |
 | `server/tools/` | File, search, shell and web search tools |
-| `server/config/models.js` | The model list |
+| `server/config/` | The service address, key and model list |
 | `server/index.js`, `public/` | The local web app |
 
 ## Security
@@ -194,14 +198,15 @@ Then open http://127.0.0.1:8765. It is chat only: it sends no tools to the model
 JOEBOT can run commands on your machine, so the defaults are strict.
 
 * **Approval card.** Typing "yes" in the chat does not approve anything; only a keypress on the card does. The card always shows the full command or file. "Yes for this session" covers only that exact command or file and is never offered for chained commands.
-* **File sandbox.** Access is limited to the folder JOEBOT starts in, plus phone storage on Termux. Paths are resolved through symlinks before they are checked, broken symlinks are refused, and `.env` files, `.git`, `.ssh`, `node_modules` and `.git-credentials` are always blocked.
+* **File sandbox.** Access is limited to the folder JOEBOT starts in, plus shared storage on Android. Paths are resolved through symlinks before they are checked, broken symlinks are refused, and `.env` files, `.git`, `.ssh`, `node_modules` and `.git-credentials` are always blocked.
 * **Shell guard.** Commands run without any environment variable that looks like a key, token or password. Destructive commands and paths outside the project are refused, commands stop after 30 seconds, and output is capped.
+* **Keys.** Plain `http://` is refused except for a server on your own machine or network, and an OpenRouter key is never sent to another service.
 * **Local web app.** It listens on 127.0.0.1 only and rejects requests whose Host header is not this machine, which blocks DNS rebinding.
 * **Known limit.** Text from web results or files can try to instruct the model (prompt injection). The approval card is the safeguard: read every command before you approve it.
 
 ## Free tier limits
 
-OpenRouter limits free models to **20 requests a minute** and **50 requests a day**, or 1000 a day once you have bought at least 10 dollars of credit ([source](https://openrouter.ai/docs/api/reference/limits)). The daily count resets at 00:00 UTC.
+Other services set their own limits. OpenRouter limits free models to **20 requests a minute** and **50 requests a day**, or 1000 a day once you have bought at least 10 dollars of credit ([source](https://openrouter.ai/docs/api/reference/limits)). The daily count resets at 00:00 UTC.
 
 Every step of a task is one request, so a question that needs three tool calls uses four. Type `/usage` to see what is left today.
 
@@ -209,14 +214,15 @@ Every step of a task is one request, so a question that needs three tool calls u
 
 | Message or symptom | Fix |
 |---|---|
-| `JOEBOT needs Node 20.12 or newer` | Install Node 22 with nvm (laptop) or `pkg install nodejs-lts` (Termux). |
-| `OPENROUTER_API_KEY is not set` | Copy `.env.example` to `.env` and add your key. |
-| `OpenRouter rejected the API key` | The key is wrong or revoked. Create a new one at openrouter.ai/keys. |
+| `JOEBOT needs Node 20.12 or newer` | See [Installation](#installation). |
+| `No API key is set` or `No model is set` | Run `npm run setup` in the JOEBOT folder. |
+| `rejected the API key` | The key is wrong, revoked, or for a different service. Run `npm run setup` again. |
+| `could not find that model or address` | Check `JOEBOT_MODEL` and `JOEBOT_BASE_URL`. Most addresses end in `/v1`. |
 | `OpenRouter rate limit reached` | You hit the free limit. Wait for the reset time shown, or check `/usage`. |
-| `The free model is busy at its provider` | That model's shared free pool is full for everyone. Wait a minute, or move another model first with `/model`. |
-| `is not a free model` | A model id in `.env` does not end in `:free`. |
-| A model keeps failing | Free models are retired often. Run `npm run models` to see which ones answer, then update `OPENROUTER_MODEL` or `OPENROUTER_FALLBACKS`. |
-| `Could not connect to OpenRouter` | No internet connection, or a VPN or proxy is blocking it. |
+| `The model is busy at its provider` | That model's shared free pool is full for everyone. Wait a minute, or move another model first with `/model`. |
+| `is not a free model` | On OpenRouter, use an id that ends in `:free`, or set `JOEBOT_ALLOW_PAID=1`. |
+| A model keeps failing | Free models are retired often. Run `npm run models` to see which ones answer, then pick another with `npm run setup`. |
+| `Could not connect to` | No internet connection, a VPN or proxy in the way, or a local server that is not running. |
 | `File tools are off` | You started JOEBOT in your home folder. `cd` into a project first. |
 | Boxes or symbols look broken | Use a UTF 8 terminal font, or set `JOEBOT_ASCII=1`. |
 | `JOEBOT could not start` | Run `npm ci` in the JOEBOT folder. |

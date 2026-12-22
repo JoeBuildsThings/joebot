@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 
 process.env.JOEBOT_TIMEOUT_MS = '300';
 process.env.OPENROUTER_API_KEY = 'test';
-delete process.env.OPENROUTER_MODEL;
-delete process.env.OPENROUTER_FALLBACKS;
+for (const name of ['OPENROUTER_MODEL', 'OPENROUTER_FALLBACKS', 'JOEBOT_BASE_URL', 'JOEBOT_API_KEY', 'JOEBOT_MODEL', 'JOEBOT_FALLBACKS', 'JOEBOT_ALLOW_PAID']) {
+  delete process.env[name];
+}
 
 const {generate, listModels} = await import('../server/ai/router.js');
 const {buildModelList} = await import('../server/config/models.js');
-const openrouter = await import('../server/ai/providers/openrouter.js');
+const openrouter = await import('../server/ai/providers/chat.js');
 
 // A real fetch holds a socket open; the fakes below do not, so keep the
 // event loop alive while the unref'd timeout timers run.
@@ -43,11 +44,11 @@ function streamFetch(lines) {
   });
 }
 
-test('every model is a free OpenRouter model, at most three', () => {
+test('by default every model is a free OpenRouter model, at most three', () => {
   const list = listModels();
   assert.ok(list.length >= 1 && list.length <= 3);
   for (const item of list) {
-    assert.equal(item.provider, 'openrouter');
+    assert.equal(item.provider, 'OpenRouter');
     assert.match(item.model, /:free$/);
   }
 });
@@ -66,7 +67,7 @@ test('one request carries the whole fallback list and reports the model that ans
   const result = await generate({messages: [{role: 'user', content: 'which model are you'}]});
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].body.models, listModels().map(item => item.model));
-  assert.equal(result.provider, 'openrouter');
+  assert.equal(result.provider, 'OpenRouter');
   assert.equal(result.model, 'z-ai/glm-5.3:free');
   assert.match(calls[0].body.messages[0].content, /You run on OpenRouter, model /);
 });

@@ -152,7 +152,7 @@ function HeaderText({room}) {
         </Text>
         <Text dimColor>{VERSION ? ` v${VERSION}` : ''}</Text>
       </Text>
-      <Text dimColor>{clip(`OpenRouter ${g.sep} ${first.model}`, room)}</Text>
+      <Text dimColor>{clip(`${models.name} ${g.sep} ${first.model}`, room)}</Text>
       <Text dimColor>{clip(shortPath(process.cwd()), room)}</Text>
     </Box>
   );
