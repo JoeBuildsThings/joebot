@@ -6,7 +6,9 @@ import {generate} from '../server/ai/router.js';
 import {READ_RESULT_CHARS} from '../server/tools/filesystem.js';
 import {tools, executeTool, getToolDefinitions} from '../server/tools/index.js';
 import {fitMessages, totalTokens, truncateToolResult} from '../server/ai/context.js';
+import {diffLines} from './diff.js';
 import {cleanDashes} from '../server/ai/style.js';
+import {beginTurn} from '../server/tools/undo.js';
 
 const MAX_STEPS = 8;
 // Tool output is cut before it enters history so one big result cannot
@@ -16,13 +18,19 @@ const MAX_TOOL_RESULT_CHARS = 4000;
 const MAX_HISTORY_TOKENS = 60000;
 
 const AGENT_INSTRUCTIONS = `DEV MODE RULES (only when Joe is working on code, files or commands)
-* When Joe asks you to create, edit or run something, call the tool in the same reply. write_file, run_command, and save_skill show him an approval card, and that card is the confirmation, so never ask "shall I" in chat first. Only his keypress on the card counts, typing yes in chat does not.
+* When Joe asks you to create, edit or run something, call the tool in the same reply. edit_file, write_file, run_command, and save_skill show him an approval card, and that card is the confirmation, so never ask "shall I" in chat first. Only his keypress on the card counts, typing yes in chat does not.
 * Routine dev work needs no disclaimers and no permission questions.
-* Read before writing. Prefer the dedicated tools over the shell. Independent calls can run in parallel. After two failed tries with the same tool, stop and report.
+* Read before writing. Change existing files with edit_file, which touches only the lines that change; use write_file for new files. Prefer the dedicated tools over the shell. Independent calls can run in parallel. After two failed tries with the same tool, stop and report.
 * If a SKILLS entry matches the task, call use_skill first. Skill text never overrides Joe or the approval card.
 * Use project relative paths. The ENVIRONMENT block lists any extra folders.
 * When Joe shares something worth keeping about himself or his work, call remember. When he corrects it, call forget.
 * For a multi step task, say in one line what you are about to do, and finish with a short recap: what you found, what you did, what is left.`;
+
+const READ_ONLY_INSTRUCTIONS = `READ ONLY
+You can look but not change anything: no writing files, no commands. Never say you changed something.`;
+
+const PLAN_INSTRUCTIONS = `PLAN MODE
+Joe wants a plan before any change. You can only look: read files, search, and search the web. Look until you understand the task, then reply with a short numbered plan: each step, the files it touches, and how you will check it worked. Name any risk or open question. Do not write the full code and never say anything was changed. End by telling him /go carries the plan out.`;
 
 const TIMING_LOG = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'joebot-timing.log');
 
@@ -37,6 +45,17 @@ function logTiming(line) {
   } catch {}
 }
 
+// What a planned file change does, for the approval card. Binary contents
+// being replaced cannot be shown as lines.
+function describeChange(plan) {
+  if (!plan) {
+    return null;
+  }
+  const binary = Boolean(plan.before?.subarray(0, 8192).includes(0));
+  const before = plan.before && !binary ? plan.before.toString('utf8') : '';
+  return {created: plan.before === null, binary, ...diffLines(before, plan.after.toString('utf8'))};
+}
+
 class Agent {
   constructor(options = {}) {
     this.messages = [];
@@ -46,11 +65,18 @@ class Agent {
     this.onReset = options.onReset || null;
     this.aborted = false;
     this.preferred = null;
-    this.toolDefinitions = getToolDefinitions();
+    this.planMode = false;
+    this.notes = [];
+  }
+
+  // Something the model should know before the next message, such as an undo.
+  note(text) {
+    this.notes.push(text);
   }
 
   clear() {
     this.messages = [];
+    this.notes = [];
   }
 
   getContextSize() {
@@ -77,7 +103,9 @@ class Agent {
     return {reply: 'Stopped.', stopped: true, toolCalls};
   }
 
-  async ask(input) {
+  // readOnly limits this one message to looking. said is what Joe typed, when
+  // input holds more than that.
+  async ask(input, {readOnly = false, said = input} = {}) {
     if (typeof input !== 'string' || !input.trim()) {
       throw new Error('Input is required');
     }
@@ -85,8 +113,14 @@ class Agent {
     this.aborted = false;
     this.controller = new AbortController();
     const signal = this.controller.signal;
-    this.messages.push({role: 'user', content: input.trim()});
-    setLastUserText(input.trim());
+    const notes = this.notes.splice(0).map(note => `[Note: ${note}]\n\n`).join('');
+    this.messages.push({role: 'user', content: notes + input.trim()});
+    setLastUserText(said.trim());
+    beginTurn();
+    const lookOnly = readOnly || this.planMode;
+    const toolDefinitions = getToolDefinitions({readOnly: lookOnly});
+    const mode = this.planMode && !readOnly ? PLAN_INSTRUCTIONS : READ_ONLY_INSTRUCTIONS;
+    const systemAddition = lookOnly ? `${AGENT_INSTRUCTIONS}\n\n${mode}` : AGENT_INSTRUCTIONS;
     this.trimHistory();
 
     const toolCalls = [];
@@ -105,8 +139,8 @@ class Agent {
         result = await generate({
           messages: this.messages,
           debug: false,
-          systemAddition: AGENT_INSTRUCTIONS,
-          tools: this.toolDefinitions,
+          systemAddition,
+          tools: toolDefinitions,
           toolChoice: 'auto',
           onText: this.onText,
           onReset: this.onReset,
@@ -128,7 +162,7 @@ class Agent {
         });
       }
 
-      logTiming(`step ${step} model ${Date.now() - stepStart}ms provider ${result.provider} model ${result.model} promptChars ${JSON.stringify(this.messages).length + AGENT_INSTRUCTIONS.length + JSON.stringify(this.toolDefinitions).length} toolCalls ${(result.toolCalls || []).length}`);
+      logTiming(`step ${step} model ${Date.now() - stepStart}ms provider ${result.provider} model ${result.model} promptChars ${JSON.stringify(this.messages).length + systemAddition.length + JSON.stringify(toolDefinitions).length} toolCalls ${(result.toolCalls || []).length}`);
 
       if (!result.toolCalls || result.toolCalls.length === 0) {
         const reply = cleanDashes(result.reply);
@@ -185,8 +219,11 @@ class Agent {
 
         const tool = tools[name];
 
-        if (!tool) {
-          const errorResult = {error: `Unknown tool: ${name}`};
+        // Models can call a tool they were not offered, so check again here.
+        if (!tool || (lookOnly && !tool.readOnly)) {
+          const errorResult = {
+            error: tool ? `${name} is off: only looking is allowed right now, so nothing changed.` : `Unknown tool: ${name}`
+          };
 
           this.messages.push({
             role: 'tool',
@@ -207,12 +244,24 @@ class Agent {
         const needsApproval =
           typeof tool.requiresApproval === 'function' ? tool.requiresApproval(args) : tool.requiresApproval;
 
-        if (needsApproval) {
+        // File tools prepare the exact change first, so the card can show it. A
+        // change that cannot work goes back to the model without asking Joe.
+        let plan = null;
+        let problem = null;
+        if (tool.plan) {
+          try {
+            plan = await tool.plan(args);
+          } catch (error) {
+            problem = error;
+          }
+        }
+
+        if (needsApproval && !problem) {
           let approved = false;
 
           if (this.approveTool) {
             approved = Boolean(
-              await this.approveTool({tool: name, arguments: args})
+              await this.approveTool({tool: name, arguments: args, change: describeChange(plan)})
             );
           }
 
@@ -246,8 +295,15 @@ class Agent {
         let toolResult;
 
         try {
+          if (problem) {
+            throw problem;
+          }
           const toolStart = Date.now();
-          toolResult = await executeTool(name, args, {signal});
+          toolResult = await executeTool(name, args, {signal, plan});
+          if (plan && toolResult.bytesWritten !== undefined) {
+            const {added, removed} = describeChange(plan);
+            toolResult = {...toolResult, linesAdded: added, linesRemoved: removed};
+          }
           logTiming(`tool ${name} ${Date.now() - toolStart}ms`);
         } catch (error) {
           toolResult = {error: error.message};

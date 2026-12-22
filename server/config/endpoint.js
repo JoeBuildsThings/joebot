@@ -88,10 +88,10 @@ export function readEndpoint(env = process.env) {
   let problem = null;
   if (!key && !local) {
     problem = openrouter
-      ? 'No API key is set. Run npm run setup in the joebot folder, or add OPENROUTER_API_KEY to .env, then restart JOEBOT.'
-      : `No API key is set for ${name}. Run npm run setup in the joebot folder, or add JOEBOT_API_KEY to .env, then restart JOEBOT.`;
+      ? 'No API key is set. Run joebot --setup, or add OPENROUTER_API_KEY to .env, then restart JOEBOT.'
+      : `No API key is set for ${name}. Run joebot --setup, or add JOEBOT_API_KEY to .env, then restart JOEBOT.`;
   } else if (!openrouter && !clean(env.JOEBOT_MODEL)) {
-    problem = `No model is set for ${name}. Run npm run setup in the joebot folder, or add JOEBOT_MODEL to .env, then restart JOEBOT.`;
+    problem = `No model is set for ${name}. Run joebot --setup, or add JOEBOT_MODEL to .env, then restart JOEBOT.`;
   }
 
   return {

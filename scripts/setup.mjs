@@ -2,15 +2,15 @@
 // .env, then sends one short message to prove it works. Same steps on
 // Windows, macOS, Linux and Android.
 import '../server/nodecheck.js';
+import {ensureInstalled, npm, root} from './install.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
-import {fileURLToPath} from 'node:url';
 import {readEndpoint} from '../server/config/endpoint.js';
 import {available, generate} from '../server/ai/providers/chat.js';
 import {mergeEnv, unsafeValue} from './envfile.mjs';
 
-const ENV_FILE = process.env.JOEBOT_ENV_FILE || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '.env');
+const ENV_FILE = process.env.JOEBOT_ENV_FILE || path.join(root, '.env');
 
 const SERVICES = [
   ['OpenRouter (free models)', '', 'https://openrouter.ai/keys'],
@@ -21,6 +21,35 @@ const SERVICES = [
   ['Ollama on this computer', 'http://localhost:11434/v1', null],
   ['Another service (paste its address)', null, null]
 ];
+
+// The joebot command, when some folder on PATH already has it.
+function commandTarget() {
+  const names = process.platform === 'win32' ? ['joebot.cmd'] : ['joebot'];
+  for (const folder of (process.env.PATH || '').split(path.delimiter).filter(Boolean)) {
+    for (const name of names) {
+      try {
+        return fs.realpathSync(path.join(folder, name));
+      } catch {}
+    }
+  }
+  return null;
+}
+
+// Makes typing joebot work in any folder. Returns what to type.
+function addCommand() {
+  const direct = `node "${path.join(root, 'bin', 'joebot.js')}"`;
+  if (commandTarget() === fs.realpathSync(path.join(root, 'bin', 'joebot.js'))) {
+    return 'joebot';
+  }
+  const result = npm(['link', '--ignore-scripts', '--no-audit', '--no-fund', '--loglevel=error'], {stdio: 'ignore'});
+  if (result.status === 0 && commandTarget()) {
+    return 'joebot';
+  }
+  console.log('\nCould not add the joebot command, which usually means npm may not write to its global folder.');
+  return direct;
+}
+
+ensureInstalled();
 
 const rl = readline.createInterface({input: process.stdin, output: process.stdout});
 const lines = rl[Symbol.asyncIterator]();
@@ -140,6 +169,7 @@ async function main() {
   const endpoint = readEndpoint({...asEnv(), JOEBOT_ALLOW_PAID: process.env.JOEBOT_ALLOW_PAID});
   const {buildModelList} = await import('../server/config/models.js');
   const models = buildModelList(asEnv()).map(item => item.model);
+  const command = addCommand();
   console.log(`Testing ${models[0]} on ${endpoint.name}...`);
   try {
     const result = await generate({
@@ -148,7 +178,7 @@ async function main() {
       messages: [{role: 'user', content: 'Reply with the single word ready.'}],
       signal: AbortSignal.timeout(60000)
     });
-    console.log(result.reply.trim() ? 'It answered. JOEBOT is ready: go to a project folder and type joebot.' : 'It connected but sent an empty reply. Try another model.');
+    console.log(result.reply.trim() ? `It answered. JOEBOT is ready: go to a project folder and type ${command}` : 'It connected but sent an empty reply. Try another model.');
   } catch (error) {
     console.log(`The settings are saved, but the test failed: ${error.message}`);
     process.exitCode = 1;

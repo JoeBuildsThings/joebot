@@ -7,6 +7,10 @@ Type `/` inside Joebot to open the command menu.
 | Command | What it does |
 |---|---|
 | `/help` | Show commands and keys |
+| `/plan` | Turn plan mode on or off; `/plan add a dark mode` plans that right away. It reads and searches, and changes nothing |
+| `/go` | Turn plan mode off and carry out the plan |
+| `/undo` | Put back every file changed for your last message; repeat to go further back. If you edited one since, it stops and tells you; `/undo force` goes ahead |
+| `/review` | Look for bugs in your uncommitted git changes; `/review security` sets a focus |
 | `/model` | List the models; `/model 2` puts one first, `/model auto` restores the order |
 | `/usage` | Show free requests left today, on OpenRouter |
 | `/status` | Show the model and context size |
@@ -30,3 +34,16 @@ Every key is on a normal keyboard and on a phone terminal's extra keys row.
 | `Up`, `Down` | Browse history or the command menu |
 | `Tab` | Complete a command |
 | `y`, `a`, `n`, `d` | On an approval card: yes once, yes for the session (commands only), no, show details |
+
+## From the command line
+
+| Command | What it does |
+|---|---|
+| `joebot` | Start in the current project folder |
+| `joebot -p "question"` | Answer once and exit. Piped text is added to the question. It can read files but change nothing |
+| `joebot --setup` | Choose the model service, key and model |
+| `joebot --version`, `joebot --help` | Show the version or this list |
+
+## What undo covers
+
+`/undo` covers files Joebot wrote or edited. It does not cover what a command did, so use git for that. The old versions are kept in the `data` folder inside the Joebot folder: up to 100 changes or 50 MB, whichever comes first.

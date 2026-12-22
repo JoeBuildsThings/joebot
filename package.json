@@ -1,11 +1,14 @@
 {
   "name": "joebot",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "A personal AI assistant for the terminal, on Windows, macOS, Linux and Android. Use any OpenAI compatible service, key and model. File and shell tools ask before they change anything.",
   "main": "server/index.js",
   "scripts": {
     "test": "node test/run.mjs",
     "setup": "node scripts/setup.mjs",
+    "prestart": "node scripts/install.mjs",
+    "predev": "node scripts/install.mjs",
+    "pretest": "node scripts/install.mjs",
     "models": "node scripts/models.mjs",
     "start": "node server/index.js",
     "dev": "node --watch server/index.js"
@@ -37,6 +40,9 @@
     "ink": "^7.1.1",
     "react": "^19.2.8",
     "tsx": "^4.23.13"
+  },
+  "allowScripts": {
+    "esbuild": false
   },
   "bin": {
     "joebot": "bin/joebot.js"

@@ -36,6 +36,10 @@ joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling a
 
 ## Change log
 
+- 2026-12-22: File changes are planned first (planWrite, planEdit), shown as a diff, then written by applyChange, which also saves an undo copy in data/undo. Every new tool that changes files must follow this path.
+- 2026-12-22: Tools marked readOnly are the only ones offered in plan mode, /review and joebot -p. Mark a tool readOnly only if it changes nothing at all.
+- 2026-12-22: scripts/install.mjs installs or updates packages before start, dev, test, setup and the joebot command. It may import only Node itself.
+- 2026-12-22: AGENTS.md of the project is read as custom instructions, beside JOEBOT.md.
 - 2026-12-22: Web page redesigned. Its logo is one file, public/logo.svg, also used by the README and the browser tab; replace that file to change it everywhere. Its fonts are bundled in public/fonts.
 - 2026-12-22: Reference material moved from the README to docs/. Keep the README short and put new settings, commands and fixes in docs/.
 - 2026-12-22: macOS tests moved to their own workflow, run on pull requests only, because GitHub often has no Mac runner free and reported that as a failure on main.

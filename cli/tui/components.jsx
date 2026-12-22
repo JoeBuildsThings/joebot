@@ -42,6 +42,10 @@ export function useLayout() {
 export const COMMANDS = [
   ['/help', 'Show commands and keys'],
   ['/model', 'List or reorder models'],
+  ['/plan', 'Plan first, change nothing: /plan add dark mode'],
+  ['/go', 'Carry out the plan'],
+  ['/undo', 'Put back the files changed last'],
+  ['/review', 'Look for bugs in uncommitted changes'],
   ['/usage', 'Show free requests left today'],
   ['/status', 'Show model and context size'],
   ['/chats', 'List recent chats'],
@@ -302,6 +306,10 @@ function readSize(text) {
   return count(numbered || text.split('\n').length, 'line');
 }
 
+function changeCounts(added, removed) {
+  return [added && `${added} added`, removed && `${removed} removed`].filter(Boolean).join(', ') || 'Written';
+}
+
 function summarize(event) {
   const result = event.result;
   if (result == null) {
@@ -319,7 +327,11 @@ function summarize(event) {
     case 'web_search':
       return list ? count(list.length, 'result') : 'Searched';
     case 'write_file':
-      return 'Written';
+    case 'edit_file':
+      if (result.linesAdded === undefined) {
+        return 'Written';
+      }
+      return !result.bytesWritten && result.status ? 'No change needed' : changeCounts(result.linesAdded, result.linesRemoved);
     case 'run_command': {
       const code = result.exitCode ?? result.code ?? result.status;
       // A failure's reason is usually on stderr; prefer the line naming it.
@@ -709,6 +721,38 @@ function approvalLines(tool, args, showAll) {
   return {shown, more: lines.length - shown.length};
 }
 
+const DIFF_COLORS = {add: 'green', del: 'red'};
+const DIFF_MARKS = {add: '+', del: '-', same: ' ', gap: ' '};
+const DIFF_LINES = 14;
+
+// A file change: removed lines in red, added ones in green, each also marked
+// so it reads without colour.
+function DiffBody({change, showDetail, room}) {
+  const {rows: height, compact} = useLayout();
+  const limit = showDetail ? change.rows.length : compact || height < 30 ? 8 : DIFF_LINES;
+  const shown = change.rows.slice(0, limit);
+  const more = change.rows.slice(limit).filter(row => row.type !== 'gap').length;
+  const digits = String(Math.max(0, ...change.rows.map(row => row.line || 0))).length;
+  const size = digits + 3;
+  return (
+    <Box flexDirection="column" marginY={1}>
+      {change.binary ? <Text color={WARN}>This replaces a file that is not text.</Text> : null}
+      {change.rows.length ? null : <Text dimColor>Only blank endings or line endings change.</Text>}
+      {shown.map((row, i) =>
+        wrapRows(row.type === 'gap' ? g.ellipsis : visible(row.text), Math.max(8, room - size)).map((part, j) => (
+          <Text key={`${i}.${j}`}>
+            <Text dimColor>{(j || row.line === null ? '' : String(row.line)).padStart(digits)} </Text>
+            <Text color={DIFF_COLORS[row.type]} dimColor={!DIFF_COLORS[row.type]}>
+              {`${j ? ' ' : DIFF_MARKS[row.type]} ${part || ' '}`}
+            </Text>
+          </Text>
+        ))
+      )}
+      {more > 0 ? <Text dimColor>{`${' '.repeat(size)}${count(more, 'more line')}. Press d to see all.`}</Text> : null}
+    </Box>
+  );
+}
+
 // The thing being approved sits behind its own gutter: numbered lines for a
 // file, a shell prompt for a command.
 function ApprovalBody({approval, showDetail, room}) {
@@ -734,7 +778,13 @@ function ApprovalBody({approval, showDetail, room}) {
   );
 }
 
-function approvalTitle(tool, args) {
+function approvalTitle(tool, args, change) {
+  if (change) {
+    return [
+      change.created ? 'Create this file?' : tool === 'edit_file' ? 'Make this change?' : 'Replace this file?',
+      `${visible(args.path)} ${g.sep} ${changeCounts(change.added, change.removed).replace('Written', 'no lines changed')}`
+    ];
+  }
   switch (tool) {
     case 'run_command':
       return ['Run this command?', ''];
@@ -750,7 +800,7 @@ function approvalTitle(tool, args) {
 export function ApprovalCard({approval, decisions, choice, showDetail}) {
   const {compact, rows, width} = useLayout();
   const args = argsOf(approval);
-  const [title, about] = approvalTitle(approval.tool, args);
+  const [title, about] = approvalTitle(approval.tool, args, approval.change);
   const short = compact || rows < 22;
   const room = width - 4;
 
@@ -778,7 +828,11 @@ export function ApprovalCard({approval, decisions, choice, showDetail}) {
         {title}
       </Text>
       {about ? wrapRows(about, room).map((row, i) => <Text key={i}>{row}</Text>) : null}
-      <ApprovalBody approval={approval} showDetail={showDetail} room={room} />
+      {approval.change ? (
+        <DiffBody change={approval.change} showDetail={showDetail} room={room} />
+      ) : (
+        <ApprovalBody approval={approval} showDetail={showDetail} room={room} />
+      )}
       {options}
     </Box>
   );

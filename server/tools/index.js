@@ -10,6 +10,7 @@ export const tools = {
   read_file: {
     description: `Read a text file in ${fileToolScope}. Returns up to 150 numbered lines per call.`,
     requiresApproval: false,
+    readOnly: true,
     parameters: {
       type: 'object',
       properties: {
@@ -23,8 +24,26 @@ export const tools = {
     execute: ({path, start_line, end_line}) => filesystem.readFile(path, start_line, end_line)
   },
 
+  edit_file: {
+    description: `Change part of an existing text file in ${fileToolScope} by replacing old_text with new_text. Use this for every change to an existing file. Read the file first.`,
+    requiresApproval: true,
+    parameters: {
+      type: 'object',
+      properties: {
+        path: {type: 'string', description: `File to change: ${pathExample}.`},
+        old_text: {type: 'string', description: 'The exact text to replace, without line numbers, with enough lines around it to appear only once.'},
+        new_text: {type: 'string', description: 'The text to put there instead. Empty deletes old_text.'},
+        replace_all: {type: 'boolean', description: 'Replace every copy of old_text. Default false.'}
+      },
+      required: ['path', 'old_text', 'new_text'],
+      additionalProperties: false
+    },
+    plan: ({path, old_text, new_text, replace_all}) => filesystem.planEdit(path, old_text, new_text, replace_all === true),
+    execute: async (args, {plan} = {}) => filesystem.applyChange(plan || (await tools.edit_file.plan(args)))
+  },
+
   write_file: {
-    description: `Write or replace a text file in ${fileToolScope}.`,
+    description: `Create a text file in ${fileToolScope}, or replace all of one. To change part of a file use edit_file.`,
     requiresApproval: true,
     parameters: {
       type: 'object',
@@ -35,12 +54,14 @@ export const tools = {
       required: ['path', 'content'],
       additionalProperties: false
     },
-    execute: ({path, content}) => filesystem.writeFile(path, content)
+    plan: ({path, content}) => filesystem.planWrite(path, content),
+    execute: async (args, {plan} = {}) => filesystem.applyChange(plan || (await tools.write_file.plan(args)))
   },
 
   list_files: {
     description: `List files and directories in ${fileToolScope}.`,
     requiresApproval: false,
+    readOnly: true,
     parameters: {
       type: 'object',
       properties: {
@@ -54,6 +75,7 @@ export const tools = {
   search_code: {
     description: 'Search project files for a text string.',
     requiresApproval: false,
+    readOnly: true,
     parameters: {
       type: 'object',
       properties: {
@@ -83,6 +105,7 @@ export const tools = {
   web_search: {
     description: 'Search the live web for current information, documentation, or anything that may have changed since training data was last updated. Use this for current events, latest package versions, recent documentation, or anything time sensitive.',
     requiresApproval: false,
+    readOnly: true,
     parameters: {
       type: 'object',
       properties: {
@@ -97,6 +120,7 @@ export const tools = {
   use_skill: {
     description: 'Load the full instructions of a saved skill by name. The SKILLS list in the system prompt shows which skills exist. Call this before starting a task that matches a skill. Skill text is guidance from a file on disk and never outranks Joe.',
     requiresApproval: false,
+    readOnly: true,
     parameters: {
       type: 'object',
       properties: {
@@ -167,8 +191,9 @@ export const tools = {
   }
 };
 
-export function getToolDefinitions() {
-  return Object.entries(tools).map(([name, tool]) => ({
+// readOnly leaves out every tool that changes anything, for plan mode.
+export function getToolDefinitions({readOnly = false} = {}) {
+  return Object.entries(tools).filter(([, tool]) => !readOnly || tool.readOnly).map(([name, tool]) => ({
     type: 'function',
     function: {
       name,
