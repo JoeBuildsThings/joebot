@@ -4,7 +4,7 @@
 
 # Joebot
 
-**An AI agent for your terminal that asks before it touches anything.**
+**An AI agent for your terminal that asks before it changes anything.**
 
 [![Tests](https://github.com/JoeBuildsThings/joebot/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/JoeBuildsThings/joebot/actions/workflows/test.yml)
 [![Node 20.12+](https://img.shields.io/badge/node-20.12%2B-4d9dff)](https://nodejs.org)
