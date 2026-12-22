@@ -44,6 +44,7 @@ function App() {
   const [editor, setEditor] = useState({text: '', cursor: 0});
   const [selected, setSelected] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [planning, setPlanning] = useState(false);
   const [notice, setNotice] = useState('');
   const quitArmed = useRef(0);
   const [stream, setStream] = useState('');
@@ -457,8 +458,75 @@ function App() {
       setSelected(0);
     });
 
+  function setPlanMode(on) {
+    if (agentRef.current) {
+      agentRef.current.planMode = on;
+    }
+    setPlanning(on);
+  }
+
   async function runCommand(command, arg = '') {
     switch (command) {
+      case '/plan':
+        if (!agentRef.current) {
+          say(command, 'Still starting up. Try again in a second.');
+          return;
+        }
+        if (['on', 'off'].includes(arg.toLowerCase()) || !arg) {
+          const on = arg ? arg.toLowerCase() === 'on' : !agentRef.current.planMode;
+          setPlanMode(on);
+          say(command, on ? 'Plan mode is on. I will look and propose, and change nothing. /go carries a plan out, /plan turns this off.' : 'Plan mode is off.');
+          return;
+        }
+        setPlanMode(true);
+        await send(arg, {shown: `${command} ${arg}`, said: arg});
+        return;
+
+      case '/go': {
+        const target = agentRef.current;
+        if (!target?.planMode || target.messages.at(-1)?.role !== 'assistant') {
+          say(command, 'There is no plan to carry out yet. Start one with /plan and what you want done.');
+          return;
+        }
+        setPlanMode(false);
+        await send(`Plan mode is off. Carry out the plan above now.${arg ? ` Also: ${arg}` : ''}`, {shown: arg ? `${command} ${arg}` : command, said: ''});
+        return;
+      }
+
+      case '/undo': {
+        try {
+          const {undoLastChange} = await import('../../server/tools/filesystem.js');
+          const result = await undoLastChange({force: arg.toLowerCase() === 'force'});
+          if (result.status === 'nothing') {
+            say(command, 'There is no file change to undo in this folder. Changes made by commands are not covered.');
+          } else if (result.status === 'conflict') {
+            say(command, `Nothing was undone, because this changed again since:\n${result.files.map(file => `${g.bullet} ${file}`).join('\n')}\n\n/undo force puts the old version back anyway.`);
+          } else {
+            const names = result.files.map(file => `${file.path} ${file.removed ? '(new file, removed)' : '(put back)'}`);
+            agentRef.current?.note(`Joe undid your last file changes: ${names.join(', ')}. Read a file again before changing it.`);
+            say(command, `Undone:\n${names.map(name => `${g.bullet} ${name}`).join('\n')}\n\nType /undo again to go one step further back.`);
+          }
+        } catch (error) {
+          say(command, `Could not undo: ${error.message}`);
+        }
+        return;
+      }
+
+      case '/review': {
+        try {
+          const {reviewRequest} = await import('../review.js');
+          const request = await reviewRequest(arg);
+          if (!request) {
+            say(command, 'Nothing to review. There are no uncommitted changes here.');
+            return;
+          }
+          await send(request, {shown: arg ? `${command} ${arg}` : command, said: '', readOnly: true});
+        } catch (error) {
+          say(command, `Could not start the review: ${error.message}`);
+        }
+        return;
+      }
+
       case '/exit':
         exit();
         return;
@@ -543,7 +611,7 @@ function App() {
             command,
             `Models on ${endpoint.name}, tried top to bottom:\n${rows.join('\n')}\n\n` +
               'Put one first with /model 2. Restore the default order with /model auto.\n' +
-              'Change the service, key or models with npm run setup in the joebot folder.'
+              'Change the service, key or models with joebot --setup.'
           );
           return;
         }
@@ -702,9 +770,15 @@ function App() {
       return;
     }
 
+    await send(text);
+  }
+
+  // shown is what the transcript prints, and said is what a web search uses,
+  // when the model gets more than what was typed.
+  async function send(text, {shown = text, said = text, readOnly = false} = {}) {
     if (!agent) {
       say(
-        text,
+        shown,
         loadError
           ? `JOEBOT could not start its agent: ${loadError}. Fix that, then restart JOEBOT.`
           : 'Still starting up. Try again in a second.'
@@ -717,11 +791,11 @@ function App() {
     interrupted.current = false;
     busyRef.current = true;
     setBusy(true);
-    setLive({id, input: text, events: []});
+    setLive({id, input: shown, events: []});
 
     let reply = '';
     try {
-      const result = await agent.ask(text);
+      const result = await agent.ask(text, {readOnly, said});
       setMeta(previous => ({
         provider: result.provider || previous.provider,
         model: result.model || previous.model
@@ -731,7 +805,7 @@ function App() {
       reply = error.name === 'AbortError' ? 'Stopped.' : `Could not finish: ${error.message}`;
     } finally {
       dirty.current = true;
-      setItems(previous => [...previous, {id, input: text, events: events.current, reply}]);
+      setItems(previous => [...previous, {id, input: shown, events: events.current, reply}]);
       busyRef.current = false;
       bufRef.current = '';
       setStream('');
@@ -743,7 +817,8 @@ function App() {
   const tokens = agent?.getContextTokens?.() || 0;
   const status = [
     meta.model ? (layout.compact ? meta.model.split('/').pop() : meta.model) : endpoint.name,
-    tokens ? `${formatTokens(tokens)} ctx` : null
+    tokens ? `${formatTokens(tokens)} ctx` : null,
+    planning ? (layout.compact ? 'plan' : 'plan mode') : null
   ]
     .filter(Boolean)
     .join(layout.compact ? ' ' : ` ${g.sep} `);

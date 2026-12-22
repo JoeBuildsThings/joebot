@@ -1,11 +1,17 @@
 import {promises as fs, constants} from 'fs';
 import path from 'path';
 import {projectRoot, projectRootProblem, homeDir, storageLink} from '../platform.js';
+import {lastChange, record} from './undo.js';
 
 const PROJECT_ROOT = projectRoot;
 const HOME = homeDir;
 
 const BLOCKED_NAMES = ['.env', '.git', '.ssh', 'node_modules', '.git-credentials'];
+
+// True when any part of a path is a file or folder that can hold secrets.
+export function mayHoldSecrets(target) {
+  return target.split(path.sep).some(segment => BLOCKED_NAMES.includes(segment) || /^\.env(\..+)?$/i.test(segment));
+}
 
 let allowedRootsPromise = null;
 
@@ -83,12 +89,7 @@ export async function resolveSafePath(inputPath) {
     throw new Error(projectRootProblem || 'That path is outside the allowed folders: the project folder, plus phone storage on Termux.');
   }
 
-  const segments = resolved.split(path.sep);
-  const hitsBlocked = segments.some(
-    segment => BLOCKED_NAMES.includes(segment) || /^\.env(\..+)?$/i.test(segment)
-  );
-
-  if (hitsBlocked) {
+  if (mayHoldSecrets(resolved)) {
     throw new Error('That path is blocked because it can hold secrets, like .env, .git or .ssh.');
   }
 
@@ -193,20 +194,146 @@ export async function readFile(inputPath, startLine = 1, endLine) {
   };
 }
 
-export async function writeFile(inputPath, content) {
+// Files past this size are not replaced, because their old contents would
+// be too big to keep for undo.
+const MAX_CHANGE_BYTES = 20 * 1024 * 1024;
+
+async function currentContents(target) {
+  const stat = await fs.stat(target).catch(error => {
+    if (error.code === 'ENOENT') {
+      return null;
+    }
+    throw error;
+  });
+  if (!stat) {
+    return null;
+  }
+  if (!stat.isFile()) {
+    throw new Error('That path is a folder, not a file.');
+  }
+  if (stat.size > MAX_CHANGE_BYTES) {
+    throw new Error(`That file is over ${MAX_CHANGE_BYTES / 1048576} MB, too big to change here.`);
+  }
+  return fs.readFile(target);
+}
+
+// A plan is a change that has not happened yet: the exact old and new
+// contents. The approval card shows it and applyChange writes it, so what
+// was approved is what gets written.
+export async function planWrite(inputPath, content) {
   const target = await resolveSafePath(inputPath);
+  return {shown: inputPath, target, before: await currentContents(target), after: Buffer.from(String(content), 'utf8')};
+}
+
+export async function planEdit(inputPath, oldText, newText, replaceAll = false) {
+  const target = await resolveSafePath(inputPath);
+  const before = await currentContents(target);
+  if (!before) {
+    throw new Error('That file does not exist. Use write_file to create it.');
+  }
+  if (!oldText) {
+    throw new Error('old_text is empty. Give the exact text to replace, or use write_file for a whole file.');
+  }
+  const text = before.toString('utf8');
+  if (before.subarray(0, 8192).includes(0) || !Buffer.from(text, 'utf8').equals(before)) {
+    throw new Error('That file is not UTF 8 text, so editing it here would damage it.');
+  }
+  // Models write plain newlines. A file that uses Windows ones keeps them.
+  const windows = text.includes('\r\n') && !/(^|[^\r])\n/.test(text);
+  const fit = value => (windows ? String(value).replace(/\r?\n/g, '\r\n') : String(value));
+  const parts = text.split(fit(oldText));
+  const found = parts.length - 1;
+  if (!found) {
+    throw new Error('old_text was not found in the file, so nothing changed. Read the file again and copy the text exactly, with its spaces and without the line numbers.');
+  }
+  if (found > 1 && !replaceAll) {
+    throw new Error(`old_text appears ${found} times, so nothing changed. Include more of the lines around it, or set replace_all to true.`);
+  }
+  return {shown: inputPath, target, before, after: Buffer.from(parts.join(fit(newText)), 'utf8')};
+}
+
+async function overwrite(target, buffer) {
   await fs.mkdir(path.dirname(target), {recursive: true});
-  // O_NOFOLLOW refuses a symlink swapped in after the check above.
+  // O_NOFOLLOW refuses a symlink swapped in after the path was checked.
   const flags = constants.O_WRONLY | constants.O_CREAT | constants.O_TRUNC | (constants.O_NOFOLLOW || 0);
   const handle = await fs.open(target, flags, 0o644).catch(error => {
     throw error.code === 'ELOOP' ? new Error('That path is a symlink, and JOEBOT does not write through symlinks.') : error;
   });
   try {
-    await handle.writeFile(content, 'utf8');
+    await handle.writeFile(buffer);
   } finally {
     await handle.close();
   }
-  return {path: inputPath, bytesWritten: Buffer.byteLength(content, 'utf8')};
+}
+
+const same = (a, b) => (a && b ? a.equals(b) : a === b);
+
+export async function applyChange(plan) {
+  const target = await resolveSafePath(plan.shown);
+  const now = await currentContents(target);
+  if (target !== plan.target || !same(now, plan.before)) {
+    throw new Error('That file changed on disk after this change was prepared, so nothing was written. Read it again first.');
+  }
+  if (same(plan.before, plan.after)) {
+    return {path: plan.shown, status: 'The file already has exactly this content, so nothing was written.', bytesWritten: 0};
+  }
+
+  let forget = null;
+  let undo = 'available';
+  try {
+    forget = record({project: await realProjectRoot(), target, shown: plan.shown, before: plan.before, after: plan.after});
+  } catch (error) {
+    undo = `not available: ${error.message}`;
+  }
+  try {
+    await overwrite(target, plan.after);
+  } catch (error) {
+    // A file cut short by a full disk still needs its undo copy.
+    if (same(await currentContents(target).catch(() => null), plan.before)) {
+      forget?.();
+    }
+    throw error;
+  }
+  return {path: plan.shown, bytesWritten: plan.after.length, created: plan.before === null, undo};
+}
+
+export async function writeFile(inputPath, content) {
+  return applyChange(await planWrite(inputPath, content));
+}
+
+export async function editFile(inputPath, oldText, newText, replaceAll) {
+  return applyChange(await planEdit(inputPath, oldText, newText, replaceAll));
+}
+
+// Puts back every file changed for the newest message. If any of them was
+// changed again since, nothing happens unless force is set, so work done by
+// hand is never lost by surprise.
+export async function undoLastChange({force = false} = {}) {
+  const change = lastChange(await realProjectRoot());
+  if (!change) {
+    return {status: 'nothing'};
+  }
+  const conflicts = [];
+  for (const file of change.files) {
+    if ((await resolveSafePath(file.target)) !== file.target) {
+      throw new Error(`${file.shown} is now a symlink, so it was not touched.`);
+    }
+    if (!change.matches(file, await currentContents(file.target))) {
+      conflicts.push(file.shown);
+    }
+  }
+  if (conflicts.length && !force) {
+    return {status: 'conflict', files: conflicts};
+  }
+  for (const file of change.files) {
+    if (file.before === null) {
+      await fs.rm(file.target, {force: true});
+    } else {
+      await overwrite(file.target, file.before);
+    }
+  }
+  change.forget();
+  return {status: 'undone', files: change.files.map(file => ({path: file.shown, removed: file.before === null}))};
 }
 
 export async function listFiles(inputPath = '.') {

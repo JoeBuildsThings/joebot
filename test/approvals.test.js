@@ -15,7 +15,8 @@ test('chained or redirected commands get no session option', () => {
   }
 });
 
-test('write_file and save_skill always ask, since their content differs each time', () => {
+test('file changes and save_skill always ask, since their content differs each time', () => {
+  assert.equal(sessionKey({tool: 'edit_file', arguments: {path: 'a.js', old_text: 'x', new_text: 'y'}}), null);
   assert.equal(sessionKey({tool: 'write_file', arguments: {path: 'a.js', content: 'x'}}), null);
   assert.equal(sessionKey({tool: 'save_skill', arguments: {name: 'notes'}}), null);
   assert.deepEqual(decisionsFor(null), ['once', 'deny']);
