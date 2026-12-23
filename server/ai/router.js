@@ -10,11 +10,45 @@ import endpoint from '../config/endpoint.js';
 import * as chat from './providers/chat.js';
 
 const TIMEOUT_MS = Number(process.env.JOEBOT_TIMEOUT_MS) || 90000;
+// How often to try again when every model is busy. A failed try can count
+// against a free daily limit, so there are few of them.
+const RETRIES = /^\d+$/.test(process.env.JOEBOT_RETRIES || '') ? Math.min(5, Number(process.env.JOEBOT_RETRIES)) : 2;
+const WAITS_MS = [3000, 10000, 20000];
+const LONGEST_WAIT_MS = 60000;
 
 function abortError() {
   const error = new Error('Request cancelled.');
   error.name = 'AbortError';
   return error;
+}
+
+// Milliseconds to wait before trying again, or null when trying again soon
+// cannot help.
+function retryWait(error, tries) {
+  const passing = [408, 429].includes(error.status) || error.status >= 500 || (error.unreachable && !endpoint.local);
+  if (!passing || error.lasting || tries >= RETRIES) {
+    return null;
+  }
+  const wait = error.waitMs ?? WAITS_MS[Math.min(tries, WAITS_MS.length - 1)];
+  return wait <= LONGEST_WAIT_MS ? wait : null;
+}
+
+function pause(ms, signal) {
+  return new Promise((resolve, reject) => {
+    if (signal?.aborted) {
+      reject(abortError());
+      return;
+    }
+    const stop = () => {
+      clearTimeout(timer);
+      reject(abortError());
+    };
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', stop);
+      resolve();
+    }, ms);
+    signal?.addEventListener('abort', stop, {once: true});
+  });
 }
 
 function runtimeBlock(list) {
@@ -50,6 +84,9 @@ function assertValidProviderResult(result, providerName) {
   const hasToolCalls = Array.isArray(result.toolCalls) && result.toolCalls.length > 0;
   const hasReply = typeof result.reply === 'string' && result.reply.trim() !== '';
 
+  if (!hasReply && !hasToolCalls && result.cutOff) {
+    throw new Error(`${providerName} reached its length limit before writing an answer. Ask for something smaller, or switch model with /model.`);
+  }
   if (!hasReply && !hasToolCalls) {
     throw new Error(`${providerName} returned an empty reply. Try again, or switch model with /model.`);
   }
@@ -63,6 +100,7 @@ export async function generate({
   toolChoice = 'auto',
   onText = null,
   onReset = null,
+  onWait = null,
   signal = null,
   prefer = null,
   exact = false,
@@ -83,8 +121,8 @@ export async function generate({
     throw abortError();
   }
 
-  const timeout = AbortSignal.timeout(TIMEOUT_MS);
-  const callSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  let timeout;
+  let callSignal;
   let streamed = false;
   const wrapped = onText
     ? chunk => {
@@ -102,7 +140,10 @@ export async function generate({
     console.log(`[JOEBOT DEBUG] ${endpoint.name} models ${ids.join(', ')}`);
   }
 
+  // One pass over the models, with its own time limit.
   async function attempt() {
+    timeout = AbortSignal.timeout(TIMEOUT_MS);
+    callSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
     for (const [index, models] of attempts.entries()) {
       try {
         const result = await chat.generate({
@@ -128,8 +169,27 @@ export async function generate({
     }
   }
 
+  async function persist() {
+    for (let tries = 0; ; tries++) {
+      try {
+        return await attempt();
+      } catch (error) {
+        const wait = exact || callSignal.aborted ? null : retryWait(error, tries);
+        if (wait === null) {
+          throw error;
+        }
+        if (streamed && onReset) {
+          onReset();
+        }
+        streamed = false;
+        onWait?.({seconds: Math.max(1, Math.ceil(wait / 1000)), status: error.status});
+        await pause(wait, signal);
+      }
+    }
+  }
+
   try {
-    const {result, asked} = await attempt();
+    const {result, asked} = await persist();
 
     // Services often answer with a dated or renamed id, so outside OpenRouter
     // the id that was asked for is the reliable one.
@@ -138,6 +198,8 @@ export async function generate({
       reply: result.reply || '',
       toolCalls: result.toolCalls || [],
       raw: result.raw || null,
+      thinking: result.thinking || null,
+      cutOff: Boolean(result.cutOff),
       provider: endpoint.name,
       model: answered,
       // Set when a model other than the first one answered.
@@ -150,7 +212,7 @@ export async function generate({
     if (streamed && onReset) {
       onReset();
     }
-    const message = timeout.aborted
+    const message = timeout?.aborted
       ? `${endpoint.name} did not answer within ${Math.round(TIMEOUT_MS / 1000)} seconds. Try again, or raise JOEBOT_TIMEOUT_MS.`
       : String(error.message);
     if (debug) {

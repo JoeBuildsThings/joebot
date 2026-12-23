@@ -61,3 +61,12 @@ test('a foreign Host header is refused', async () => {
   });
   assert.equal(status, 403);
 });
+
+test('another website cannot send requests, and a missing chat is a 404', async () => {
+  const from = Origin => realFetch(`${base}/api/chats`, {method: 'POST', headers: {Origin, 'Content-Type': 'text/plain'}, body: 'x'});
+  assert.equal((await from('https://example.com')).status, 403);
+  assert.equal((await from('null')).status, 403);
+  assert.equal((await from(base)).status, 201);
+  const renamed = await realFetch(`${base}/api/chats/nope`, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: '{"title":"x"}'});
+  assert.equal(renamed.status, 404);
+});

@@ -35,7 +35,8 @@ const BLOCKED_PATTERNS = [
   /\bformat\s+[a-z]:/i,
   /\breg\s+delete/i,
   /\bdiskpart\b/i,
-  /\.env\b/,
+  // A dotenv file, but not process.env in code, .env.example or .env.d.ts.
+  /(?<!process|meta|Bun)\.env(?!\.(?:example|sample|template|dist|d\.ts)\b)(?:\.[\w\u002d]+)*(?!\w)/,
   /GROQ_API_KEY/,
   /OPENROUTER_API_KEY/,
   /GEMINI_API_KEY/,

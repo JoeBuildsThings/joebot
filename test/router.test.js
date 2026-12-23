@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 
 process.env.JOEBOT_TIMEOUT_MS = '300';
+process.env.JOEBOT_RETRIES = '0';
 process.env.OPENROUTER_API_KEY = 'test';
 for (const name of ['OPENROUTER_MODEL', 'OPENROUTER_FALLBACKS', 'JOEBOT_BASE_URL', 'JOEBOT_API_KEY', 'JOEBOT_MODEL', 'JOEBOT_FALLBACKS', 'JOEBOT_ALLOW_PAID']) {
   delete process.env[name];

@@ -1,6 +1,6 @@
 import * as filesystem from './filesystem.js';
 import {fileToolScope, pathExample} from '../platform.js';
-import {searchCode} from './search.js';
+import {findFiles, searchCode} from './search.js';
 import {runCommand} from './shell.js';
 import {searchWeb} from './websearch.js';
 import {addMemory, removeMemory} from '../ai/memory.js';
@@ -8,7 +8,7 @@ import {getSkill, saveSkill} from '../ai/skills.js';
 
 export const tools = {
   read_file: {
-    description: `Read a text file in ${fileToolScope}. Returns up to 150 numbered lines per call.`,
+    description: `Read a text file in ${fileToolScope}. Returns numbered lines, several hundred per call, and says when more remain.`,
     requiresApproval: false,
     readOnly: true,
     parameters: {
@@ -16,7 +16,7 @@ export const tools = {
       properties: {
         path: {type: 'string', description: `File to read: ${pathExample}.`},
         start_line: {type: 'number', description: 'First line to read, starting at 1. Default 1.'},
-        end_line: {type: 'number', description: 'Last line to read. Default is up to 150 lines from start_line.'}
+        end_line: {type: 'number', description: 'Last line to read. Default is as many as fit.'}
       },
       required: ['path'],
       additionalProperties: false
@@ -73,19 +73,37 @@ export const tools = {
   },
 
   search_code: {
-    description: 'Search project files for a text string.',
+    description: 'Search the contents of project files, line by line, ignoring capitals. Files that git ignores are left out unless path names their folder.',
     requiresApproval: false,
     readOnly: true,
     parameters: {
       type: 'object',
       properties: {
-        query: {type: 'string', description: 'Text to search for.'},
-        path: {type: 'string', description: 'Project relative directory to search.', default: '.'}
+        query: {type: 'string', description: 'Text to search for, or a JavaScript regular expression when regex is true.'},
+        regex: {type: 'boolean', description: 'Treat query as a regular expression. Default false.'},
+        files: {type: 'string', description: 'Only files whose name matches, like *.js or src/**/*.{ts,tsx}.'},
+        path: {type: 'string', description: 'Project relative folder or file to search.', default: '.'}
       },
       required: ['query'],
       additionalProperties: false
     },
-    execute: ({query, path = '.'}) => searchCode(query, path)
+    execute: ({query, path = '.', regex, files}, {signal} = {}) => searchCode(query, path, {regex: regex === true, files}, signal)
+  },
+
+  find_files: {
+    description: 'Find project files by name. Use this to learn where things are. Files that git ignores are left out unless path names their folder.',
+    requiresApproval: false,
+    readOnly: true,
+    parameters: {
+      type: 'object',
+      properties: {
+        pattern: {type: 'string', description: 'A name like package.json or *.test.js, which matches in every folder, or a path like src/**/*.js. ** lists everything.'},
+        path: {type: 'string', description: 'Project relative folder to look in.', default: '.'}
+      },
+      required: ['pattern'],
+      additionalProperties: false
+    },
+    execute: ({pattern, path = '.'}, {signal} = {}) => findFiles(pattern, path, signal)
   },
 
   run_command: {
@@ -109,7 +127,7 @@ export const tools = {
     parameters: {
       type: 'object',
       properties: {
-        query: {type: 'string', description: "Fallback only. JOEBOT searches the user's exact typed message unchanged."}
+        query: {type: 'string', description: "A short, specific search query. When the user's own message asks for a web search, the first search uses their exact words instead."}
       },
       required: ['query'],
       additionalProperties: false

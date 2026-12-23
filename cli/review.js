@@ -3,15 +3,14 @@
 import {execFile} from 'child_process';
 import {promisify} from 'util';
 import {headTail} from '../server/ai/context.js';
+import {mayHoldSecrets} from '../server/tools/secrets.js';
 import {projectRoot, projectRootProblem} from '../server/platform.js';
 
 const run = promisify(execFile);
 const MAX_DIFF_CHARS = 30000;
-// The same files the file tools refuse to open.
-const NO_SECRETS = [':(exclude,glob)**/.env', ':(exclude,glob)**/.env.*', ':(exclude,glob)**/.git-credentials', ':(exclude,glob)**/.ssh/**'];
 
 async function git(cwd, args) {
-  const {stdout} = await run('git', ['--no-optional-locks', ...args], {
+  const {stdout} = await run('git', ['--no-optional-locks', '-c', 'core.fsmonitor=false', ...args], {
     cwd,
     maxBuffer: 64 * 1024 * 1024,
     timeout: 20000,
@@ -31,8 +30,13 @@ export async function reviewRequest(focus = '', cwd = projectRoot) {
   }
   // A repository without a commit has no HEAD to compare with.
   const base = await git(cwd, ['rev-parse', '--verify', '--quiet', 'HEAD']).then(() => ['HEAD'], () => ['--cached']);
-  const diff = await git(cwd, ['diff', ...base, '--no-ext-diff', '--no-textconv', '--no-color', '--', '.', ...NO_SECRETS]);
-  const fresh = (await git(cwd, ['ls-files', '--others', '--exclude-standard', '--', '.', ...NO_SECRETS])).trim();
+  // Leave out the files the file tools refuse to open. No renames, or a
+  // secret file could show up under its new name alone.
+  const changed = (await git(cwd, ['diff', ...base, '--name-only', '--no-renames', '-z', '--', '.'])).split('\0');
+  const secret = changed.filter(mayHoldSecrets).map(name => `:(top,exclude,literal)${name}`);
+  const diff = await git(cwd, ['diff', ...base, '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', '--', '.', ...secret]);
+  const untracked = (await git(cwd, ['ls-files', '--others', '--exclude-standard', '-z'])).split('\0');
+  const fresh = untracked.filter(name => name && !mayHoldSecrets(name)).join('\n');
   if (!diff.trim() && !fresh) {
     return null;
   }

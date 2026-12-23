@@ -19,7 +19,7 @@ joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling a
 ## Architecture rules
 
 - server/ai/router.js is the single entry point for model calls. Never call a provider file directly from elsewhere.
-- server/ai/providers/chat.js must return {reply, toolCalls, raw, model} or throw an Error whose message is ready to show the user.
+- server/ai/providers/chat.js must return {reply, toolCalls, raw, model, thinking, cutOff} or throw an Error whose message is ready to show the user.
 - Tool schemas are defined once in server/tools/index.js in OpenAI function calling format, which every supported service accepts as is.
 - Filesystem access is sandboxed. Do not widen file or shell access without an explicit instruction, and log the change in this file when it happens.
 
@@ -36,6 +36,12 @@ joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling a
 
 ## Change log
 
+- 2026-12-23: Reasoning is kept. chat.js returns it as thinking, the agent stores it on the message, and chat.js sends it back only to the service it came from. Never drop it from a message that has tool calls.
+- 2026-12-23: The router waits and retries when every model is busy (JOEBOT_RETRIES). The step limit is 20 (JOEBOT_MAX_STEPS), and three identical calls in a row stop the task.
+- 2026-12-23: search_code takes patterns and file filters, find_files is new, and both skip what git ignores. Matching runs in server/tools/searchworker.js. Keep it off the main thread.
+- 2026-12-23: Every rule about secret files is in server/tools/secrets.js. It now covers private keys, .npmrc and credential files, and lets .env.example through. Use mayHoldSecrets, never a second list.
+- 2026-12-23: A web search uses the user's exact words only when their message asks for a search. This replaces the older rule that always used them.
+- 2026-12-23: The prompt holds several lines. Its logic is in cli/tui/editor.js, which draws nothing, so it can be tested alone.
 - 2026-12-23: Memory is two lists, about the user and per project, in ~/.joebot, not in this folder. All of it goes through server/ai/memory.js. Never put one project's facts in another project's prompt.
 - 2026-12-23: No person's name in code or prompts. Say the user. What to call them comes from memory, and npm run setup asks for it.
 - 2026-12-23: README rewritten in plain prose with a recorded session, assets/demo.gif. Keep it that way: say what it does and where it stops, no centred banner, no lists of bold slogans.

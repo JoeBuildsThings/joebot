@@ -33,11 +33,15 @@ Pick a model that supports tool calling, or Joebot can chat but cannot read file
 | `JOEBOT_ALLOW_PAID` | OpenRouter only. Set to `1` to allow models that cost credit. |
 | `TAVILY_API_KEY` | Turns on web search. |
 | `JOEBOT_TIMEOUT_MS` | How long to wait for a reply. Default 90000. |
+| `JOEBOT_RETRIES` | How often to try again when every model is busy. Default 2, up to 5, and `0` turns it off. |
+| `JOEBOT_MAX_STEPS` | Steps before it stops and asks whether to carry on. Default 20, up to 100. |
 | `JOEBOT_COMMAND_TIMEOUT_MS` | How long a shell command may run. Default 30000. |
-| `JOEBOT_INPUT_TOKENS` | Largest prompt sent per request. Default 60000. Lower it for a small local model. |
+| `JOEBOT_INPUT_TOKENS` | Largest prompt sent per request. Default 60000. Lower it for a small local model; raise it for a long context model. File reads and history grow with it. |
 | `JOEBOT_ASCII` | Set to `1` to force plain ASCII drawing. |
 
 The free OpenRouter defaults are `nvidia/nemotron-3-ultra-550b-a55b:free`, then `z-ai/glm-5.3:free`, then `google/gemma-4-31b-it:free`. Free models come and go; run `npm run models` to see which of yours answer.
+
+**Web search.** When your message asks for a search ("search for", "google", "look up"), your words are sent exactly as you typed them. Any other time the model writes the query. A query that looks like it holds a key is not sent.
 
 **Standing instructions.** Put instructions you want Joebot to always follow in `~/.joebot/JOEBOT.md` (every folder) or `JOEBOT.md` in a project folder. Joebot also reads the project's `AGENTS.md` for its coding rules. When they disagree, `JOEBOT.md` wins.
 

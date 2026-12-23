@@ -129,7 +129,7 @@ test('plan mode offers only reading tools and refuses the others anyway', async 
   agent.planMode = true;
   await agent.ask('plan it');
   const names = bodies[0].tools.map(tool => tool.function.name).sort();
-  assert.deepEqual(names, ['list_files', 'read_file', 'search_code', 'use_skill', 'web_search']);
+  assert.deepEqual(names, ['find_files', 'list_files', 'read_file', 'search_code', 'use_skill', 'web_search']);
   assert.match(bodies[0].messages[0].content, /PLAN MODE/);
   assert.equal(asked, 0);
   assert.equal(get('a.txt'), 'a\n');
