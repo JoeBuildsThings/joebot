@@ -1,7 +1,7 @@
 // Chat completions in the OpenAI format, which OpenRouter, OpenAI, Groq,
 // Gemini, Ollama and many others accept. The address, key and name come from
-// server/config/endpoint.js. Returns {reply, toolCalls, raw, model} or throws
-// an Error whose message is ready to show to the user.
+// server/config/endpoint.js. Returns {reply, toolCalls, raw, model, thinking,
+// cutOff} or throws an Error whose message is ready to show to the user.
 import configured from '../../config/endpoint.js';
 
 function headersFor(endpoint) {
@@ -76,9 +76,27 @@ export function describeFailure(status, detail, response, metadata, endpoint = c
   return `${name} request failed with status ${status}${reason}.`;
 }
 
+// How long the service asks callers to wait, in milliseconds, or null.
+function askedWait(status, response) {
+  const header = name => response?.headers?.get?.(name);
+  const after = header('retry-after');
+  if (after) {
+    const wait = /^\d+(\.\d+)?$/.test(after.trim()) ? Number(after) * 1000 : Date.parse(after) - Date.now();
+    return Number.isFinite(wait) ? Math.max(0, wait) : null;
+  }
+  // OpenRouter gives the moment the limit resets instead.
+  const reset = status === 429 ? Number(header('x-ratelimit-reset')) - Date.now() : NaN;
+  return reset > 0 ? reset : null;
+}
+
+// Limits that waiting a minute cannot fix: the daily count and an empty account.
+const LASTING_LIMIT = /per.day|daily|quota|billing/i;
+
 function failure(status, detail, response, metadata, endpoint) {
   const error = new Error(describeFailure(status, detail, response, metadata, endpoint));
   error.status = status;
+  error.waitMs = askedWait(status, response);
+  error.lasting = status === 429 && LASTING_LIMIT.test(detail || '');
   return error;
 }
 
@@ -92,6 +110,51 @@ function withIds(calls) {
   return calls
     .filter(call => call && call.function?.name)
     .map((call, index) => (call.id ? call : {...call, id: `call_${index}_${Date.now()}`}));
+}
+
+// Reasoning models think before they answer or call a tool. The next request
+// has to carry that thinking back, or the model starts each step without
+// knowing why it took the last one, and some services refuse the request.
+// Every service has its own field for it, so the field is kept as it came.
+const TEXT_IN = {'reasoning.text': 'text', 'reasoning.summary': 'summary'};
+
+function addThinking(all, message) {
+  for (const field of ['reasoning_content', 'reasoning']) {
+    if (typeof message[field] === 'string' && message[field]) {
+      all[field] = (all[field] || '') + message[field];
+    }
+  }
+  for (const piece of Array.isArray(message.reasoning_details) ? message.reasoning_details : []) {
+    all.reasoning_details ||= [];
+    const last = all.reasoning_details.at(-1);
+    const text = TEXT_IN[piece?.type];
+    // A streamed block arrives in pieces that belong together.
+    if (text && last?.type === piece.type && (last.index ?? 0) === (piece.index ?? 0)) {
+      const known = Object.fromEntries(Object.entries(piece).filter(([, value]) => value !== null && value !== undefined));
+      Object.assign(last, known, {[text]: (last[text] || '') + (piece[text] || '')});
+    } else if (piece) {
+      all.reasoning_details.push({...piece});
+    }
+  }
+}
+
+function thinkingFrom(all, endpoint, asked, model) {
+  const field = ['reasoning_details', 'reasoning_content', 'reasoning'].find(name => all[name]?.length);
+  return field ? {service: endpoint.base, asked, model: model || asked, field, value: all[field]} : null;
+}
+
+// Services that turned out to refuse the field, for the rest of this run.
+const refusesThinking = new Set();
+
+// Thinking only goes back to the service it came from, and signed blocks only
+// to the model that wrote them. DeepSeek wants reasoning_content back whatever
+// model is next.
+function sendsBack(thinking, list, endpoint) {
+  if (!thinking?.field || thinking.service !== endpoint.base || refusesThinking.has(`${endpoint.base} ${list[0]}`)) {
+    return false;
+  }
+  const author = list.includes(thinking.model) ? thinking.model : thinking.asked;
+  return author === list[0] || thinking.field === 'reasoning_content';
 }
 
 // fetch only says "fetch failed" when the network is down; say what that
@@ -111,7 +174,7 @@ async function send(url, options, endpoint) {
   }
 }
 
-async function readStream(response, onText, endpoint) {
+async function readStream(response, onText, endpoint, asked) {
   const decoder = new TextDecoder();
   const calls = [];
   const open = new Map();
@@ -119,6 +182,8 @@ async function readStream(response, onText, endpoint) {
   let model = null;
   let usage = null;
   let pending = '';
+  let finish = null;
+  const thoughts = {};
 
   const handle = line => {
     // Lines starting with a colon are keep alive comments such as
@@ -142,10 +207,12 @@ async function readStream(response, onText, endpoint) {
     }
     model = event.model || model;
     usage = event.usage || usage;
+    finish = event.choices?.[0]?.finish_reason || finish;
     const delta = event.choices?.[0]?.delta;
     if (!delta) {
       return;
     }
+    addThinking(thoughts, delta);
     if (delta.content) {
       reply += delta.content;
       onText(delta.content);
@@ -185,18 +252,27 @@ async function readStream(response, onText, endpoint) {
   }
   handle(pending.trim());
 
-  return {reply, toolCalls: withIds(calls), raw: usage ? {usage} : null, model};
+  return {
+    reply,
+    toolCalls: withIds(calls),
+    raw: usage ? {usage} : null,
+    model,
+    thinking: thinkingFrom(thoughts, endpoint, asked, model),
+    cutOff: finish === 'length'
+  };
 }
 
 // Strict services refuse fields outside the OpenAI format, and a tool result
-// is matched by its id, so its name is only sent to OpenRouter.
-function portable(messages) {
+// is matched by its id, so its name is only sent to OpenRouter. Thinking is
+// stored under Joebot's own key and leaves under the service's field name.
+function portable(messages, list, endpoint) {
   return messages.map(message => {
-    if (message.role !== 'tool' || message.name === undefined) {
-      return message;
-    }
-    const {name, ...rest} = message;
-    return rest;
+    const {thinking, name, ...rest} = message;
+    return {
+      ...rest,
+      ...(name !== undefined && (endpoint.openrouter || message.role !== 'tool') ? {name} : {}),
+      ...(sendsBack(thinking, list, endpoint) ? {[thinking.field]: thinking.value} : {})
+    };
   });
 }
 
@@ -216,18 +292,30 @@ export async function generate({models, model, messages, tools, toolChoice, onTe
     model: list[0],
     // Only OpenRouter takes the whole list; the router does it for the others.
     ...(endpoint.openrouter && list.length > 1 ? {models: list} : {}),
-    messages: endpoint.openrouter ? messages : portable(messages),
+    messages: portable(messages, list, endpoint),
     ...(stream ? {stream: true} : {}),
     ...(tools?.length ? {tools} : {}),
     ...(tools?.length && toolChoice ? {tool_choice: toolChoice} : {})
   };
 
-  const response = await send(`${endpoint.base}/chat/completions`, {
+  const post = () => send(`${endpoint.base}/chat/completions`, {
     method: 'POST',
     headers: headersFor(endpoint),
     body: JSON.stringify(body),
     signal
   }, endpoint);
+  let response = await post();
+
+  // A strict service may refuse the thinking field. Try once without it, and
+  // leave it out from then on if that was the reason.
+  if ([400, 422].includes(response.status) && messages.some(message => sendsBack(message.thinking, list, endpoint))) {
+    body.messages = portable(messages.map(({thinking, ...rest}) => rest), list, endpoint);
+    const plain = await post();
+    if (plain.ok) {
+      refusesThinking.add(`${endpoint.base} ${list[0]}`);
+      response = plain;
+    }
+  }
 
   if (!response.ok) {
     const text = await response.text().catch(() => '');
@@ -244,7 +332,7 @@ export async function generate({models, model, messages, tools, toolChoice, onTe
   // Some services ignore stream and answer in one piece, so trust the reply.
   const whole = /application\/json/i.test(response.headers?.get?.('content-type') || '');
   if (stream && response.body && !whole) {
-    return readStream(response, onText, endpoint);
+    return readStream(response, onText, endpoint, list[0]);
   }
 
   const text = await response.text();
@@ -262,11 +350,15 @@ export async function generate({models, model, messages, tools, toolChoice, onTe
   if (stream && message.content) {
     onText(message.content);
   }
+  const thoughts = {};
+  addThinking(thoughts, message);
   return {
     reply: message.content || '',
     toolCalls: withIds(message.tool_calls || []),
     raw: data,
-    model: data.model || list[0]
+    model: data.model || list[0],
+    thinking: thinkingFrom(thoughts, endpoint, list[0], data.model),
+    cutOff: data.choices?.[0]?.finish_reason === 'length'
   };
 }
 

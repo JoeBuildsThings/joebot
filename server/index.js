@@ -40,6 +40,11 @@ app.use((req, res, next) => {
   if (!allowed.includes(String(req.headers.host || '').toLowerCase())) {
     return res.status(403).json({error: 'Host not allowed'});
   }
+  // Browsers name the page a request comes from. Another website open in the
+  // same browser can send simple requests here, so only this page may.
+  if (req.headers.origin && !allowed.some(own => req.headers.origin === `http://${own}`)) {
+    return res.status(403).json({error: 'Origin not allowed'});
+  }
   next();
 });
 
@@ -90,13 +95,11 @@ app.patch('/api/chats/:id', (req, res) => {
     return res.status(400).json({error: 'Title is required'});
   }
 
-  const chat = renameConversation(req.params.id, title);
-
-  if (!chat) {
+  if (!getConversation(req.params.id)) {
     return res.status(404).json({error: 'Chat not found'});
   }
 
-  res.json(chat);
+  res.json(renameConversation(req.params.id, title));
 });
 
 app.delete('/api/chats/:id', (req, res) => {

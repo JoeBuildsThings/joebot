@@ -3,6 +3,7 @@ import {Box, Text} from 'ink';
 import os from 'os';
 import fs from 'fs';
 import {g, wordmark} from './glyphs.js';
+import {editorRows} from './editor.js';
 import models from '../../server/config/models.js';
 
 const VERSION = (() => {
@@ -65,9 +66,10 @@ export const COMMANDS = [
 // (ESC, CTRL, TAB, arrows, HOME, END). Nothing needs a function key.
 export const KEYS = [
   ['Enter', 'Send'],
+  ['\\ then Enter', 'Start a new line. Alt+Enter does too'],
   ['Esc', 'Stop the reply, or clear the line'],
   ['Ctrl+C', 'Cancel; press twice to quit'],
-  ['Up, Down', 'Browse history or the / menu'],
+  ['Up, Down', 'Move between lines, browse history or the / menu'],
   ['Tab', 'Complete a / command'],
   ['Home, End', 'Jump to line start or end'],
   ['Ctrl+A, E', 'Jump to line start or end'],
@@ -117,6 +119,8 @@ export function toolParts(tool, args) {
       return ['List', a.path && a.path !== '.' ? a.path : 'this folder'];
     case 'search_code':
       return ['Search', a.query];
+    case 'find_files':
+      return ['Find', a.pattern];
     case 'web_search':
       return ['Web', a.query];
     case 'write_file':
@@ -229,9 +233,16 @@ export function Welcome() {
 
 // Word wrap with a hanging indent, so a long message stays lined up under
 // its first word instead of running back to column 0 on narrow screens.
-export function bandLines(text, width) {
+export function bandLines(text, width, max = Infinity) {
   const lead = ` ${g.prompt} `;
   const room = Math.max(8, width - lead.length - 1);
+  const finish = rows => rows.map((line, i) => ((i ? ' '.repeat(lead.length) : lead) + line).padEnd(width));
+  // Several lines are most likely code, so they keep their shape.
+  if (String(text).trim().includes('\n')) {
+    const all = wrapRows(String(text).trimEnd(), room);
+    const hidden = all.length - max + 1;
+    return finish(all.length > max ? [...all.slice(0, max - 1), clip(count(hidden, 'more line'), room)] : all);
+  }
   const rows = [];
   let row = '';
   for (let word of String(text).replace(/\s+/g, ' ').trim().split(' ')) {
@@ -253,16 +264,16 @@ export function bandLines(text, width) {
     }
   }
   rows.push(row);
-  return rows.map((line, i) => ((i ? ' '.repeat(lead.length) : lead) + line).padEnd(width));
+  return finish(rows);
 }
 
 // What you typed: a solid bar down the left and bold text, with no painted
 // background, so it reads the same on dark and light terminals.
-export function Band({text}) {
+export function Band({text, max}) {
   const {width} = useLayout();
   return (
     <Box flexDirection="column">
-      {bandLines(text, width).map((line, i) => (
+      {bandLines(text, width, max).map((line, i) => (
         <Text key={i} bold>
           <Text color={ACCENT}>{g.turn}</Text>
           {` ${line.slice(3).trimEnd()}`}
@@ -323,7 +334,9 @@ function summarize(event) {
     case 'list_files':
       return list ? count(list.length, 'entry', 'entries') : 'Listed';
     case 'search_code':
-      return list ? count(list.length, 'match', 'matches') : 'Searched';
+      return list ? count(result.total ?? list.length, 'match', 'matches') : 'Searched';
+    case 'find_files':
+      return list ? count(result.total ?? list.length, 'file') : 'Searched';
     case 'web_search':
       return list ? count(list.length, 'result') : 'Searched';
     case 'write_file':
@@ -380,7 +393,9 @@ const TOOL_WIDTH = 72;
 // verb, the target, and the outcome on the right. When the outcome does not
 // fit beside the target it goes on its own line underneath.
 export function toolRow(event, width) {
-  const [verb, target] = toolParts(event.tool, event.arguments);
+  const [verb, asked] = toolParts(event.tool, event.arguments);
+  // A web search may use the user's words instead of the model's.
+  const target = event.tool === 'web_search' ? event.result?.query || asked : asked;
   const detail = detailOfEvent(event);
   const failed = detail === 'Denied' || /^(Error|stopped early|exit (?!0\b))/.test(detail);
   const running = event.phase === 'requested' && detail === 'Running';
@@ -606,7 +621,7 @@ export function Message({item}) {
   const events = item.events || [];
   return (
     <Box flexDirection="column" marginBottom={1}>
-      <Band text={item.input} />
+      <Band text={item.input} max={14} />
       {events.map((event, i) => (
         <ToolLine key={i} event={event} />
       ))}
@@ -680,7 +695,7 @@ export function Live({item, paused, text}) {
   const shown = events.slice(Math.max(0, events.length - showTools));
   return (
     <Box flexDirection="column" marginBottom={1}>
-      <Band text={item.input} />
+      <Band text={item.input} max={3} />
       {shown.map((event, i) => (
         <ToolLine key={i} event={event} />
       ))}
@@ -866,25 +881,33 @@ export function CommandMenu({matches, selected}) {
   );
 }
 
-function PromptLine({text, cursor, active, placeholder}) {
-  const before = text.slice(0, cursor);
-  const at = text.slice(cursor, cursor + 1);
-  const after = text.slice(cursor + 1);
+// Shows the lines around the cursor. While Joebot works there is less room,
+// because the live area above needs it.
+function PromptLine({text, cursor, active, placeholder, tight}) {
+  const {width, rows} = useLayout();
+  const mark = <Text color={active ? ACCENT : 'gray'} bold>{`${g.prompt} `}</Text>;
+  if (text.length === 0) {
+    return (
+      <Text>
+        {mark}
+        <Text inverse={active}> </Text>
+        <Text dimColor>{placeholder}</Text>
+      </Text>
+    );
+  }
+  const {view, above, below} = editorRows({text, cursor}, Math.max(8, width - 3), tight ? 2 : Math.max(3, Math.min(8, Math.floor(rows / 4))));
+  const hidden = above + below;
   return (
-    <Box>
-      <Text color={active ? ACCENT : 'gray'} bold>{`${g.prompt} `}</Text>
-      {text.length === 0 ? (
-        <Text>
-          <Text inverse={active}> </Text>
-          <Text dimColor>{placeholder}</Text>
+    <Box flexDirection="column">
+      {view.map((row, i) => (
+        <Text key={i} wrap="truncate">
+          {i ? '  ' : mark}
+          {row.before}
+          {row.cursor === null ? null : <Text inverse={active}>{row.cursor}</Text>}
+          {row.after || (row.before || row.cursor ? '' : ' ')}
         </Text>
-      ) : (
-        <Text>
-          {before}
-          <Text inverse={active}>{at || ' '}</Text>
-          {after}
-        </Text>
-      )}
+      ))}
+      {hidden ? <Text dimColor>{`  ${count(hidden, 'more line')}`}</Text> : null}
     </Box>
   );
 }

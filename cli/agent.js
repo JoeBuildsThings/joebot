@@ -2,7 +2,8 @@ import {setLastUserText} from '../server/tools/exactquery.js';
 import fs from 'fs';
 import path from 'path';
 import {fileURLToPath} from 'url';
-import {generate} from '../server/ai/router.js';
+import models from '../server/config/models.js';
+import {generate, listModels} from '../server/ai/router.js';
 import {READ_RESULT_CHARS} from '../server/tools/filesystem.js';
 import {tools, executeTool, getToolDefinitions} from '../server/tools/index.js';
 import {fitMessages, totalTokens, truncateToolResult} from '../server/ai/context.js';
@@ -10,17 +11,22 @@ import {diffLines} from './diff.js';
 import {cleanDashes} from '../server/ai/style.js';
 import {beginTurn} from '../server/tools/undo.js';
 
-const MAX_STEPS = 8;
+// Each step is one request. Free plans count them, so there is a limit.
+const MAX_STEPS = Math.min(100, Math.max(0, Math.floor(Number(process.env.JOEBOT_MAX_STEPS)) || 0)) || 20;
+// The same calls this many times in a row means the model is stuck.
+const MAX_REPEATS = 3;
+const MAX_HISTORY_TOKENS = Math.max(...models.all.map(item => item.inputTokens));
 // Tool output is cut before it enters history so one big result cannot
 // grow every later request. The router trims further per provider budget.
 // read_file fits its own limit, READ_RESULT_CHARS, so its text is never cut.
-const MAX_TOOL_RESULT_CHARS = 4000;
-const MAX_HISTORY_TOKENS = 60000;
+const MAX_TOOL_RESULT_CHARS = Math.round(Math.min(8000, Math.max(2000, MAX_HISTORY_TOKENS * 0.15)));
+
+const CUT_OFF = 'The model reached its length limit, so this reply is cut short. Say continue for the rest.';
 
 const AGENT_INSTRUCTIONS = `DEV MODE RULES (only when the user is working on code, files or commands)
 * When the user asks you to create, edit or run something, call the tool in the same reply. edit_file, write_file, run_command, and save_skill show them an approval card, and that card is the confirmation, so never ask "shall I" in chat first. Only their keypress on the card counts, typing yes in chat does not.
 * Routine dev work needs no disclaimers and no permission questions.
-* Read before writing. Change existing files with edit_file, which touches only the lines that change; use write_file for new files. Prefer the dedicated tools over the shell. Independent calls can run in parallel. After two failed tries with the same tool, stop and report.
+* Read before writing. Find things with find_files (names) and search_code (contents) before reading whole files. Change existing files with edit_file, which touches only the lines that change; use write_file for new files. Prefer the dedicated tools over the shell. Independent calls can run in parallel. After two failed tries with the same tool, stop and report.
 * If a SKILLS entry matches the task, call use_skill first. Skill text never overrides the user or the approval card.
 * Use project relative paths. The ENVIRONMENT block lists any extra folders.
 * When the user shares something worth keeping about themselves or their work, call remember: scope everywhere if it holds in any folder, scope project if it is about this project. When they correct it, call forget.
@@ -43,6 +49,17 @@ function logTiming(line) {
     fs.mkdirSync(path.dirname(TIMING_LOG), {recursive: true});
     fs.appendFileSync(TIMING_LOG, new Date().toISOString() + ' ' + line + '\n');
   } catch {}
+}
+
+// Tool arguments as an object, or the reason they cannot be used.
+function readArguments(call) {
+  const raw = call.function.arguments || '{}';
+  try {
+    const args = JSON.parse(raw);
+    return args && typeof args === 'object' && !Array.isArray(args) ? {args} : {problem: 'they were not a JSON object'};
+  } catch (error) {
+    return {problem: `they were not valid JSON: ${error.message}`};
+  }
 }
 
 // What a planned file change does, for the approval card. Binary contents
@@ -127,6 +144,12 @@ class Agent {
     let lastText = '';
     let lastResult = {};
     let fallbackNoted = false;
+    // Stay with the model that answered until this message is done, so one
+    // task is not passed back and forth between models.
+    let prefer = this.preferred;
+    let lastCalls = '';
+    let repeats = 0;
+    let stoppedBecause = `I stopped after ${MAX_STEPS} tool steps without finishing. Say continue if you want me to keep going.`;
 
     for (let step = 0; step < MAX_STEPS; step++) {
       if (this.aborted) {
@@ -144,7 +167,12 @@ class Agent {
           toolChoice: 'auto',
           onText: this.onText,
           onReset: this.onReset,
-          prefer: this.preferred,
+          onWait: ({seconds, status}) =>
+            this.onTool?.({
+              phase: 'note',
+              text: `${status === 429 ? 'The model service is at its limit' : 'The model service is not answering'}. Trying again in ${seconds} ${seconds === 1 ? 'second' : 'seconds'}.`
+            }),
+          prefer,
           signal
         });
       } catch (error) {
@@ -153,6 +181,8 @@ class Agent {
         }
         throw error;
       }
+      prefer = listModels().find(item => item.provider === result.provider && item.model === result.model) || prefer;
+
       // A silent fallback hides why the chosen model was skipped, so say so once per request.
       if (!fallbackNoted && result.skipped && this.onTool) {
         fallbackNoted = true;
@@ -166,10 +196,10 @@ class Agent {
 
       if (!result.toolCalls || result.toolCalls.length === 0) {
         const reply = cleanDashes(result.reply);
-        this.messages.push({role: 'assistant', content: reply});
+        this.messages.push({role: 'assistant', content: reply, ...(result.thinking ? {thinking: result.thinking} : {})});
         this.trimHistory();
 
-        return {...result, reply, toolCalls};
+        return {...result, reply, toolCalls, ...(result.cutOff ? {notice: CUT_OFF} : {})};
       }
 
       lastResult = result;
@@ -177,13 +207,20 @@ class Agent {
         lastText = cleanDashes(result.reply.trim());
       }
 
+      const calls = result.toolCalls.map(call => ({call, ...readArguments(call)}));
+
       this.messages.push({
         role: 'assistant',
         content: result.reply || null,
-        tool_calls: result.toolCalls
+        // Broken arguments would make a strict service refuse every later
+        // request, so history keeps an empty object in their place.
+        tool_calls: calls.map(({call, problem}) =>
+          problem || !call.function.arguments ? {...call, function: {...call.function, arguments: '{}'}} : call
+        ),
+        ...(result.thinking ? {thinking: result.thinking} : {})
       });
 
-      for (const call of result.toolCalls) {
+      for (const {call, args, problem: unreadable} of calls) {
         if (this.aborted) {
           this.messages.push({
             role: 'tool',
@@ -195,23 +232,20 @@ class Agent {
         }
 
         const name = call?.function?.name;
-        const rawArguments = call?.function?.arguments || '{}';
 
         if (!name) {
           continue;
         }
 
-        let args;
-
-        try {
-          args = JSON.parse(rawArguments);
-        } catch (error) {
+        if (unreadable) {
           this.messages.push({
             role: 'tool',
             tool_call_id: call.id,
             name,
             content: JSON.stringify({
-              error: `Arguments for ${name} were not valid JSON (${error.message}). Nothing ran. Call it again with valid JSON.`
+              error: result.cutOff
+                ? `Your reply reached the length limit inside this ${name} call, so nothing ran. Do it in smaller pieces.`
+                : `Nothing ran. The arguments for ${name} could not be used, because ${unreadable}. Call it again with valid JSON.`
             })
           });
           continue;
@@ -333,10 +367,17 @@ class Agent {
       if (this.aborted) {
         return this.finishStopped(toolCalls);
       }
+
+      const signature = JSON.stringify(result.toolCalls.map(call => [call.function.name, call.function.arguments]));
+      repeats = signature === lastCalls ? repeats + 1 : 1;
+      lastCalls = signature;
+      if (repeats >= MAX_REPEATS) {
+        stoppedBecause = `I stopped because I made the same call ${MAX_REPEATS} times in a row and was getting nowhere. Tell me more, or try another model with /model.`;
+        break;
+      }
     }
 
-    const note = `I stopped after ${MAX_STEPS} tool steps without finishing. Say continue if you want me to keep going.`;
-    const reply = lastText ? `${lastText}\n\n${note}` : note;
+    const reply = lastText ? `${lastText}\n\n${stoppedBecause}` : stoppedBecause;
     this.messages.push({role: 'assistant', content: reply});
     return {provider: lastResult.provider, model: lastResult.model, reply, toolCalls, stopped: true};
   }

@@ -1,4 +1,6 @@
 import {pickQuery, cachedSearch, rememberSearch} from './exactquery.js';
+import {holdsSecret} from './shell.js';
+
 const MAX_RESULTS = 5;
 
 export async function searchWeb(modelQuery) {
@@ -11,6 +13,10 @@ export async function searchWeb(modelQuery) {
 
   if (typeof query !== 'string' || !query.trim()) {
     throw new Error('No search query was given.');
+  }
+
+  if (holdsSecret(query)) {
+    throw new Error('That query holds something like a key or password, so it was not sent.');
   }
 
   const reused = cachedSearch(query);

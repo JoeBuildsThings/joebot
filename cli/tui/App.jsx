@@ -1,10 +1,11 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {Box, Static, useApp, useInput, render} from 'ink';
+import {Box, Static, useApp, useInput, usePaste, render} from 'ink';
 import {listSkills} from '../../server/ai/skills.js';
 import {listSessions, loadSession, saveSession, newSessionId, ago} from '../sessions.js';
 import {sessionKey, decisionsFor} from '../approvals.js';
 import endpoint from '../../server/config/endpoint.js';
 import {g} from './glyphs.js';
+import {cleanPaste, continueLine, insert, lineEnd, lineStart, moveLine} from './editor.js';
 import {platformName, asciiOnly, dumbTerminal, projectRootProblem} from '../../server/platform.js';
 
 import {
@@ -24,6 +25,8 @@ import {
 } from './components.jsx';
 
 const WELCOME = {id: 'welcome', welcome: true};
+// Only a single word is still a command being typed.
+const typingCommand = text => /^\/\S*$/.test(text);
 function sameCall(a, b) {
   return a.tool === b.tool && JSON.stringify(a.arguments || {}) === JSON.stringify(b.arguments || {});
 }
@@ -70,7 +73,7 @@ function App() {
 
   const matches = useMemo(
     () =>
-      editor.text.startsWith('/') && !editor.text.includes(' ')
+      typingCommand(editor.text)
         ? COMMANDS.filter(([name]) => name.startsWith(editor.text.toLowerCase()))
         : [],
     [editor.text]
@@ -355,9 +358,9 @@ function App() {
         } else if (ch === 'u') {
           setEditor({text: '', cursor: 0});
         } else if (ch === 'a') {
-          setEditor(e => ({...e, cursor: 0}));
+          setEditor(lineStart);
         } else if (ch === 'e') {
-          setEditor(e => ({...e, cursor: e.text.length}));
+          setEditor(lineEnd);
         }
         return;
       }
@@ -373,7 +376,12 @@ function App() {
       }
 
       if (key.return) {
-        submit();
+        const next = key.meta || key.shift ? insert(editor, '\n') : continueLine(editor);
+        if (next) {
+          setEditor(next);
+        } else {
+          submit();
+        }
         return;
       }
 
@@ -382,6 +390,12 @@ function App() {
           setSelected(value =>
             key.upArrow ? (value + matches.length - 1) % matches.length : (value + 1) % matches.length
           );
+          return;
+        }
+        // Inside a longer message the arrows move the cursor first.
+        const moved = moveLine(editor, key.upArrow ? -1 : 1);
+        if (moved) {
+          setEditor(moved);
         } else if (history.current.length) {
           const list = history.current;
           const next = key.upArrow
@@ -403,12 +417,12 @@ function App() {
       }
 
       if (key.home) {
-        setEditor(e => ({...e, cursor: 0}));
+        setEditor(lineStart);
         return;
       }
 
       if (key.end) {
-        setEditor(e => ({...e, cursor: e.text.length}));
+        setEditor(lineEnd);
         return;
       }
 
@@ -440,23 +454,32 @@ function App() {
       }
 
       // Text plus one trailing Enter in a single chunk (some phone keyboards,
-      // piped input) is typing then submit. A multi line paste is joined
-      // into one line and not sent.
-      const lines = ch.split(/\r\n|\r|\n/);
-      if (lines.length === 2 && lines[1] === '') {
-        const typed = editor.text.slice(0, editor.cursor) + lines[0] + editor.text.slice(editor.cursor);
-        setEditor({text: typed, cursor: typed.length});
-        submit(typed);
+      // piped input) is typing then submit. More lines than that are a paste
+      // from a terminal that does not mark pastes, so nothing is sent.
+      const typed = cleanPaste(ch);
+      if (typed.endsWith('\n') && typed.indexOf('\n') === typed.length - 1) {
+        const next = insert(editor, typed.slice(0, -1));
+        const longer = continueLine(next);
+        setEditor(longer || next);
+        if (!longer) {
+          submit(next.text);
+        }
         return;
       }
 
-      const clean = ch.replace(/[\r\n]+/g, ' ');
-      setEditor(e => ({
-        text: e.text.slice(0, e.cursor) + clean + e.text.slice(e.cursor),
-        cursor: e.cursor + clean.length
-      }));
+      setEditor(e => insert(e, typed));
       setSelected(0);
     });
+
+  // A paste is never sent by itself, whatever it ends with.
+  usePaste(text => {
+    if (approvalRef.current) {
+      return;
+    }
+    const pasted = cleanPaste(text);
+    setEditor(e => insert(e, pasted.includes('\n') ? pasted.replace(/\n+$/, '') : pasted));
+    setSelected(0);
+  });
 
   function setPlanMode(on) {
     if (agentRef.current) {
@@ -750,7 +773,7 @@ function App() {
     }
 
     const candidates =
-      text.startsWith('/') && !text.includes(' ')
+      typingCommand(text)
         ? COMMANDS.filter(([name]) => name.startsWith(text.toLowerCase()))
         : [];
     if (candidates.length && !COMMANDS.some(([name]) => name === text.toLowerCase())) {
@@ -762,10 +785,11 @@ function App() {
     setEditor({text: '', cursor: 0});
     setSelected(0);
 
-    if (text.startsWith('/')) {
-      const parts = text.split(/\s+/);
+    // A pasted path or stack trace can start with a slash too.
+    const [first] = text.split(/\s/, 1);
+    if (/^\/[^/\\.]*$/.test(first)) {
       commandLabel.current = text;
-      await runCommand(parts[0].toLowerCase(), parts.slice(1).join(' '));
+      await runCommand(first.toLowerCase(), text.slice(first.length).trim());
       return;
     }
 
@@ -800,6 +824,11 @@ function App() {
         model: result.model || previous.model
       }));
       reply = result.reply || 'The model sent an empty reply. Try again, or switch model with /model.';
+      if (result.notice) {
+        // Close a code block that was cut in half, or the notice lands in it.
+        const open = (reply.match(/^\s*```/gm) || []).length % 2;
+        reply += `${open ? '\n```' : ''}\n\n${result.notice}`;
+      }
     } catch (error) {
       reply = error.name === 'AbortError' ? 'Stopped.' : `Could not finish: ${error.message}`;
     } finally {
@@ -844,6 +873,7 @@ function App() {
           text={editor.text}
           cursor={editor.cursor}
           active={!approval}
+          tight={busy || Boolean(approval)}
           placeholder={approval ? 'Answer the question above first' : busy ? 'Working. Type ahead, or press Esc to stop' : 'Message JOEBOT'}
         />
 

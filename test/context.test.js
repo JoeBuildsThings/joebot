@@ -84,6 +84,18 @@ test('fitMessages shrinks tool output inside the current turn when one turn is t
   assert.match(fitted[2].content, /cut \d+ of 60000 chars/);
 });
 
+test('fitMessages cuts old tool output before the newest', () => {
+  const messages = [{role: 'user', content: 'go'}];
+  for (let i = 0; i < 8; i++) {
+    messages.push(...turn(i, 8000).slice(1, 3));
+  }
+  const fitted = fitMessages(messages, 12000);
+  assert.ok(estimateTokens(JSON.stringify(fitted)) <= 12000);
+  const sizes = fitted.filter(message => message.role === 'tool').map(message => message.content.length);
+  assert.deepEqual(sizes.slice(-3), [8000, 8000, 8000]);
+  assert.ok(sizes[0] <= 400);
+});
+
 test('fitMessages does not mutate the caller history', () => {
   const messages = turn(0, 60000);
   fitMessages(messages, 2000);

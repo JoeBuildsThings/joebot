@@ -58,7 +58,7 @@ And `npm start` opens a plain chat page at http://127.0.0.1:8765, for when you w
 
 Reading and searching happen without asking. Writing a file or running a command stops and shows you exactly what will happen first. You can approve one command for the whole session, but file edits ask every time.
 
-It stays inside the folder you started it in. It will not open `.env` or `.ssh`, it hides your keys from the commands it runs, and if you start it in your home folder it turns the file tools off.
+It stays inside the folder you started it in. It will not open `.env`, `.ssh`, private keys or credential files, it hides your keys from the commands it runs, and if you start it in your home folder it turns the file tools off.
 
 None of that makes a model trustworthy. A web page or a file can still talk it into suggesting something stupid, so read the command before you press `y`. [How the guard works](docs/architecture.md#security-model).
 
@@ -90,7 +90,7 @@ The model has to support tool calling. Without it Joebot can talk but cannot rea
 
 ## Known limits
 
-* It stops after 8 steps and asks whether to carry on. Big jobs need a few rounds.
+* It stops after 20 steps and asks whether to carry on. Each step is one request, so a big job can use much of a free day. Set `JOEBOT_MAX_STEPS` to change that.
 * Commands are cut off after 30 seconds. Raise `JOEBOT_COMMAND_TIMEOUT_MS` if your tests are slow.
 * `/undo` covers files it edited, not what a command did. Use git for that.
 * Free models are often busy, and it moves to the next one when that happens. They also make mistakes, so check the diff.

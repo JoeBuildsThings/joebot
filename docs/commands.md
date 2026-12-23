@@ -30,11 +30,14 @@ Every key is on a normal keyboard and on a phone terminal's extra keys row.
 | Key | Action |
 |---|---|
 | `Enter` | Send |
+| `\` then `Enter` | Start a new line. `Alt+Enter` does too, where the terminal passes it on |
 | `Esc` | Stop the reply, or clear the line |
 | `Ctrl+C` | Cancel; press twice to quit |
-| `Up`, `Down` | Browse history or the command menu |
+| `Up`, `Down` | Move between lines, then browse history or the command menu |
 | `Tab` | Complete a command |
 | `y`, `a`, `n`, `d` | On an approval card: yes once, yes for the session (commands only), no, show details |
+
+Pasted text keeps its lines and is never sent until you press `Enter`.
 
 ## From the command line
 

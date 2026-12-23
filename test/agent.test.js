@@ -56,10 +56,11 @@ test('invalid JSON tool arguments are reported to the model and nothing runs', a
 });
 
 test('hitting the step limit returns a reply instead of throwing', async () => {
-  globalThis.fetch = async () => respond({choices: [{message: {content: 'Looking.', tool_calls: [{id: 'x', type: 'function', function: {name: 'list_files', arguments: '{}'}}]}}]});
+  let step = 0;
+  globalThis.fetch = async () => respond({choices: [{message: {content: 'Looking.', tool_calls: [{id: 'x', type: 'function', function: {name: 'read_file', arguments: JSON.stringify({path: 'package.json', start_line: ++step})}}]}}]});
   const agent = new Agent();
   const result = await agent.ask('loop forever');
   assert.equal(result.stopped, true);
-  assert.match(result.reply, /^Looking\.\n\nI stopped after 8 tool steps/);
+  assert.match(result.reply, /^Looking\.\n\nI stopped after 20 tool steps/);
   assert.equal(agent.messages.at(-1).role, 'assistant');
 });

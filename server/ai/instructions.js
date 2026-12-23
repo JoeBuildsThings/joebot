@@ -2,7 +2,7 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 import {projectRoot} from '../platform.js';
-import {mayHoldSecrets} from '../tools/filesystem.js';
+import {mayHoldSecrets} from '../tools/secrets.js';
 import {headTail} from './context.js';
 
 // Custom instructions: a global file in ~/.joebot, plus AGENTS.md and

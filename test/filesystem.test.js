@@ -55,12 +55,12 @@ test('huge and binary files are refused instead of loaded', async () => {
 });
 
 test('read_file says at the top whether more lines remain', async () => {
-  fs.writeFileSync(path.join(here, 'long.txt'), Array.from({length: 400}, (_, i) => `line ${i + 1}`).join('\n'));
+  fs.writeFileSync(path.join(here, 'long.txt'), Array.from({length: 1000}, (_, i) => `line ${i + 1}`).join('\n'));
   const first = await readFile('test/tmp_fs/long.txt');
-  assert.match(first.content, /^\[Lines 1 to 151 of 400\. More lines remain: call read_file with start_line 152/);
+  assert.match(first.content, /^\[Lines 1 to 800 of 1000\. More lines remain: call read_file with start_line 801/);
   assert.equal(first.complete, false);
-  const last = await readFile('test/tmp_fs/long.txt', 300);
-  assert.match(last.content, /^\[Lines 300 to 400 of 400, the end of the file\.\]/);
+  const last = await readFile('test/tmp_fs/long.txt', 900);
+  assert.match(last.content, /^\[Lines 900 to 1000 of 1000, the end of the file\.\]/);
 });
 
 // Reads a whole file the way the agent does and returns the line numbers
@@ -84,13 +84,13 @@ async function linesSeenByModel(file) {
 }
 
 test('read_file never claims lines the model did not receive', async () => {
-  const wide = Array.from({length: 140}, (_, i) => `export const setting_${i + 1} = "value ${i + 1}\\t with quotes and a realistic length of code ....";`);
+  const wide = Array.from({length: 700}, (_, i) => `export const setting_${i + 1} = "value ${i + 1}\\t with quotes and a realistic length of code ....";`);
   fs.writeFileSync(path.join(here, 'wide.js'), wide.join('\n'));
   const first = await readFile('test/tmp_fs/wide.js');
   const shown = [...first.content.matchAll(/^(\d+): /gm)].length;
-  assert.ok(shown < 140);
+  assert.ok(shown < 700);
   assert.equal(first.complete, false);
-  assert.ok(first.content.startsWith(`[Lines 1 to ${shown} of 140. More lines remain: call read_file with start_line ${shown + 1} `));
+  assert.ok(first.content.startsWith(`[Lines 1 to ${shown} of 700. More lines remain: call read_file with start_line ${shown + 1} `));
   assert.deepEqual(await linesSeenByModel('test/tmp_fs/wide.js'), wide.map((_, i) => i + 1));
 });
 

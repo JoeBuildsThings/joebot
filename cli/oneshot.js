@@ -49,7 +49,10 @@ export async function oneShot(question) {
   });
   const result = await agent.ask(input, {readOnly: true, said: question.trim() || input});
   process.stdout.write(`${result.reply}\n`);
-  if (result.stopped) {
+  if (result.notice) {
+    console.error(result.notice);
+  }
+  if (result.stopped || result.notice) {
     process.exitCode ||= 1;
   }
 }

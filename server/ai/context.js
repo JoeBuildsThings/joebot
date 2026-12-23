@@ -1,6 +1,10 @@
 // Context budget helpers. Token counts are estimates: code and JSON run
 // denser than prose, so 3.2 chars per token errs on the safe side.
 const CHARS_PER_TOKEN = 3.2;
+// Tool outputs are never cut below this many characters, and the newest few
+// are the last to be cut.
+const SHORT_OUTPUT = 400;
+const RECENT_OUTPUTS = 3;
 
 export function estimateTokens(text) {
   return Math.ceil(String(text ?? '').length / CHARS_PER_TOKEN);
@@ -145,7 +149,8 @@ function splitTurns(messages) {
 
 // Return a copy of messages that fits budgetTokens. Oldest whole turns go
 // first, so tool calls always stay paired with their results. If the newest
-// turn alone is still too big, its largest tool outputs are cut down.
+// turn alone is still too big, its oldest tool outputs are cut down first, as
+// the model has already used them, and then the largest that are left.
 export function fitMessages(messages, budgetTokens) {
   const turns = splitTurns(messages.map(message => ({...message})));
   const dropped = [];
@@ -170,19 +175,30 @@ export function fitMessages(messages, budgetTokens) {
   }
 
   const kept = turns.flat();
+  const outputs = kept.filter(message => message.role === 'tool' && typeof message.content === 'string');
+
+  const cut = message => {
+    const excessChars = (totalTokens(kept) - budgetTokens) * CHARS_PER_TOKEN * 1.1;
+    message.content = headTail(message.content, Math.max(SHORT_OUTPUT, Math.floor(message.content.length - excessChars)));
+  };
+
+  for (const message of outputs.slice(0, -RECENT_OUTPUTS)) {
+    if (totalTokens(kept) <= budgetTokens) {
+      break;
+    }
+    if (message.content.length > SHORT_OUTPUT) {
+      cut(message);
+    }
+  }
 
   for (let pass = 0; pass < 12 && totalTokens(kept) > budgetTokens; pass++) {
-    const tools = kept
-      .filter(message => message.role === 'tool' && typeof message.content === 'string')
-      .sort((a, b) => b.content.length - a.content.length);
+    const [largest] = [...outputs].sort((a, b) => b.content.length - a.content.length);
 
-    if (!tools.length || tools[0].content.length <= 400) {
+    if (!largest || largest.content.length <= SHORT_OUTPUT) {
       break;
     }
 
-    const excessChars = (totalTokens(kept) - budgetTokens) * 3.2 * 1.1;
-    const target = Math.max(400, Math.floor(tools[0].content.length - excessChars));
-    tools[0].content = headTail(tools[0].content, target);
+    cut(largest);
   }
 
   return kept;

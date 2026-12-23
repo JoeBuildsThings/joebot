@@ -1,17 +1,12 @@
 import {promises as fs, constants} from 'fs';
 import path from 'path';
 import {projectRoot, projectRootProblem, homeDir, storageLink} from '../platform.js';
+import models from '../config/models.js';
+import {holdsPrivateKey, mayHoldSecrets} from './secrets.js';
 import {lastChange, record} from './undo.js';
 
 const PROJECT_ROOT = projectRoot;
 const HOME = homeDir;
-
-const BLOCKED_NAMES = ['.env', '.git', '.ssh', 'node_modules', '.git-credentials'];
-
-// True when any part of a path is a file or folder that can hold secrets.
-export function mayHoldSecrets(target) {
-  return target.split(path.sep).some(segment => BLOCKED_NAMES.includes(segment) || /^\.env(\..+)?$/i.test(segment));
-}
 
 let allowedRootsPromise = null;
 
@@ -90,18 +85,22 @@ export async function resolveSafePath(inputPath) {
   }
 
   if (mayHoldSecrets(resolved)) {
-    throw new Error('That path is blocked because it can hold secrets, like .env, .git or .ssh.');
+    throw new Error('That path is blocked because it can hold secrets, like .env, a private key or .ssh, or is not part of the project, like .git and node_modules.');
   }
 
   return resolved;
 }
 
-const MAX_READ_LINES = 150;
+const MAX_READ_LINES = 800;
 export const MAX_TEXT_BYTES = 2 * 1024 * 1024;
 
 // Reading whole huge or binary files can stall a 4 GB machine for nothing.
 export async function readTextFile(target, maxBytes = MAX_TEXT_BYTES) {
   const stat = await fs.stat(target);
+  // Reading a pipe or a device could wait forever.
+  if (!stat.isFile()) {
+    throw new Error(stat.isDirectory() ? 'That path is a folder. Use list_files.' : 'That is not a regular file, so it was not read.');
+  }
   if (stat.size > maxBytes) {
     throw new Error(`File is ${Math.round(stat.size / 1048576)} MB, over the ${Math.round(maxBytes / 1048576)} MB text limit.`);
   }
@@ -109,13 +108,19 @@ export async function readTextFile(target, maxBytes = MAX_TEXT_BYTES) {
   if (buffer.subarray(0, 8192).includes(0)) {
     throw new Error('That file is binary, so it cannot be read as text.');
   }
-  return buffer.toString('utf8');
+  const text = buffer.toString('utf8');
+  if (holdsPrivateKey(text)) {
+    throw new Error('That file holds a private key, so it was not read.');
+  }
+  return text;
 }
 
-// The most characters of one read_file result, as JSON, that enter history.
+// The most characters of one read_file result, as JSON, that enter history:
+// about an eighth of what one request may carry, so small local models still
+// have room for the task.
 // read_file ends its page early to stay inside this, because cutting the
 // result later dropped lines the header still claimed were there.
-export const READ_RESULT_CHARS = 8000;
+export const READ_RESULT_CHARS = Math.round(Math.min(24000, Math.max(4000, Math.min(...models.all.map(item => item.inputTokens)) * 0.4)));
 // Room for the header, the closing note and the other result fields.
 const READ_OVERHEAD_CHARS = 600;
 
@@ -147,7 +152,7 @@ export async function readFile(inputPath, startLine = 1, endLine) {
   const all = text.split('\n');
   const total = all.length;
   const from = Math.min(total, Math.max(1, Math.floor(Number(startLine)) || 1));
-  const last = Math.min(total, Number(endLine) || total, from + MAX_READ_LINES);
+  const last = Math.min(total, Number(endLine) || total, from + MAX_READ_LINES - 1);
   const room = Math.max(1000, READ_RESULT_CHARS - READ_OVERHEAD_CHARS - jsonLength(String(inputPath)));
 
   const rows = [];
@@ -341,7 +346,7 @@ export async function listFiles(inputPath = '.') {
   const entries = await fs.readdir(target, {withFileTypes: true});
 
   return entries
-    .filter(entry => entry.name !== 'node_modules' && !entry.name.startsWith('.'))
+    .filter(entry => entry.name !== 'node_modules' && entry.name !== '.git')
     .map(entry => ({
       name: entry.name,
       type: entry.isDirectory() ? 'directory' : 'file'
