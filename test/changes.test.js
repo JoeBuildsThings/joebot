@@ -144,10 +144,10 @@ test('plan mode offers only reading tools and refuses the others anyway', async 
 test('a note reaches the model once, with the next message', async () => {
   const bodies = script(['ok', 'ok']);
   const agent = new Agent();
-  agent.note('Joe undid it.');
+  agent.note('The user undid it.');
   await agent.ask('hello');
   await agent.ask('again');
-  assert.equal(bodies[0].messages.at(-1).content, '[Note: Joe undid it.]\n\nhello');
+  assert.equal(bodies[0].messages.at(-1).content, '[Note: The user undid it.]\n\nhello');
   assert.equal(bodies[1].messages.at(-1).content, 'again');
 });
 

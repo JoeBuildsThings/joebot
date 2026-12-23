@@ -1,7 +1,7 @@
 name: repo_audit
 description: Audit a code repository with evidence: structure, dead code, dependencies, secrets, history and ranked findings. Use when asked to review, grill or audit a repo.
 
-Goal: produce a ranked review where every finding is backed by something you observed in this session. Never change files during an audit unless Joe asks.
+Goal: produce a ranked review where every finding is backed by something you observed in this session. Never change files during an audit unless the user asks.
 
 Steps:
 1. Map the repo. Use list_files on the root and each main folder. Read package.json or the build file, and any README.

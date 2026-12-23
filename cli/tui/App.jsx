@@ -503,7 +503,7 @@ function App() {
             say(command, `Nothing was undone, because this changed again since:\n${result.files.map(file => `${g.bullet} ${file}`).join('\n')}\n\n/undo force puts the old version back anyway.`);
           } else {
             const names = result.files.map(file => `${file.path} ${file.removed ? '(new file, removed)' : '(put back)'}`);
-            agentRef.current?.note(`Joe undid your last file changes: ${names.join(', ')}. Read a file again before changing it.`);
+            agentRef.current?.note(`The user undid your last file changes: ${names.join(', ')}. Read a file again before changing it.`);
             say(command, `Undone:\n${names.map(name => `${g.bullet} ${name}`).join('\n')}\n\nType /undo again to go one step further back.`);
           }
         } catch (error) {
@@ -709,11 +709,10 @@ function App() {
 
       case '/memory':
         try {
-          const module = await import('../../server/ai/profileMemory.js');
-          const memories = module.getMemories ? module.getMemories() : [];
-          say(command, memories.length ? memories.map(item => `${g.bullet} ${item}`).join('\n') : 'No saved memories. Say "remember that ..." and JOEBOT will keep it.');
+          const {memoryCommand} = await import('../memory.js');
+          say(arg ? `${command} ${arg}` : command, memoryCommand(arg));
         } catch (error) {
-          say(command, `Could not read saved memories: ${error.message}`);
+          say(command, `Could not use memory: ${error.message}`);
         }
         return;
 

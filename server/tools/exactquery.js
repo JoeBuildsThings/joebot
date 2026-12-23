@@ -1,4 +1,4 @@
-// web_search sends Joe's exact typed message, not the model's rewrite.
+// web_search sends the user's exact typed message, not the model's rewrite.
 let lastUserText = '';
 let cached = null;
 

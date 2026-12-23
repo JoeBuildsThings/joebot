@@ -41,6 +41,22 @@ The free OpenRouter defaults are `nvidia/nemotron-3-ultra-550b-a55b:free`, then 
 
 **Standing instructions.** Put instructions you want Joebot to always follow in `~/.joebot/JOEBOT.md` (every folder) or `JOEBOT.md` in a project folder. Joebot also reads the project's `AGENTS.md` for its coding rules. When they disagree, `JOEBOT.md` wins.
 
+## Memory
+
+| What | Where it is kept |
+|---|---|
+| About you, read in every project | `~/.joebot/memory/MEMORY.md` |
+| About one project, read only there | `~/.joebot/projects/<project>/memory/MEMORY.md` |
+
+`/memory` shows both lists and the exact files. They are plain markdown, one fact to a line, so you can edit or delete them yourself; changes count from your next message.
+
+* A project is a git repository, with all its subfolders and worktrees. Without git it is the folder you started Joebot in. In your home folder there is no project, so facts go to the list about you.
+* If you move or rename a project folder, Joebot sees a new project. To keep its memory, copy the old `MEMORY.md` into the folder `/memory` now shows.
+* About 4000 characters of each list are sent with a message, newest facts first. Older ones stay in the file, and `/memory` says when that happens.
+* Text that looks like an API key or token is not saved.
+* The web page uses only the list about you.
+* Before version 1.2.0 there was one list for everything, in the Joebot folder. It moves to the list about you the first time memory is read.
+
 ## OpenRouter free limits
 
 Other services set their own limits. OpenRouter limits free models to **20 requests a minute** and **50 requests a day**, or 1000 a day once you have bought at least 10 dollars of credit ([source](https://openrouter.ai/docs/api/reference/limits)). The daily count resets at 00:00 UTC.

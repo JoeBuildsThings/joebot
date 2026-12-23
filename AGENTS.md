@@ -31,11 +31,13 @@ joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling a
 
 ## Before committing
 
-- Never commit .env, data/conversations.json, data/profile.json, or node_modules.
+- Never commit .env, data/, or node_modules.
 - Confirm git status is clean of secrets before every commit, not just the first one.
 
 ## Change log
 
+- 2026-12-23: Memory is two lists, about the user and per project, in ~/.joebot, not in this folder. All of it goes through server/ai/memory.js. Never put one project's facts in another project's prompt.
+- 2026-12-23: No person's name in code or prompts. Say the user. What to call them comes from memory, and npm run setup asks for it.
 - 2026-12-23: README rewritten in plain prose with a recorded session, assets/demo.gif. Keep it that way: say what it does and where it stops, no centred banner, no lists of bold slogans.
 - 2026-12-22: File changes are planned first (planWrite, planEdit), shown as a diff, then written by applyChange, which also saves an undo copy in data/undo. Every new tool that changes files must follow this path.
 - 2026-12-22: Tools marked readOnly are the only ones offered in plan mode, /review and joebot -p. Mark a tool readOnly only if it changes nothing at all.
