@@ -92,6 +92,7 @@ test('colouring code never changes its text', () => {
 
 test('the greeting uses only the owner\'s name', () => {
   assert.equal(context.nameIn(['Likes tea', 'My name is Joe']), 'Joe');
+  assert.equal(context.nameIn(['Call the user Ada.']), 'Ada');
   assert.equal(context.nameIn(["User's name is Ada, a student"]), 'Ada');
   assert.equal(context.nameIn(["My sister's name is Ada", 'Has a dog called Rex', '<b>']), '');
 });

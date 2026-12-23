@@ -22,7 +22,7 @@ import {
   getMemories,
   removeMemory,
   clearMemories
-} from './ai/profileMemory.js';
+} from './ai/memory.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -134,7 +134,7 @@ app.post('/api/chats/:id/messages', async (req, res) => {
       {role: 'user', content: message}
     ];
 
-    const result = await generate({messages});
+    const result = await generate({messages, projectMemory: false});
 
     addMessage(req.params.id, 'user', message);
     addMessage(req.params.id, 'assistant', result.reply);
@@ -159,6 +159,7 @@ app.post('/api/chats/:id/messages', async (req, res) => {
   }
 });
 
+// The page is not in a project, so it shows only what is true everywhere.
 app.get('/api/memory', (req, res) => {
   res.json({memories: getMemories()});
 });
@@ -176,7 +177,7 @@ app.delete('/api/memory/:index', (req, res) => {
     return res.status(404).json({error: 'Memory not found'});
   }
 
-  removeMemory(memories[index]);
+  removeMemory(memories[index], 'everywhere');
   res.json({success: true});
 });
 

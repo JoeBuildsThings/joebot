@@ -565,7 +565,7 @@ async function loadStatus() {
 }
 
 // Anchored, so "My sister's name is Ada" does not greet the wrong person.
-const NAMED = /^(?:(?:my|their|his|her|(?:the )?user['\u2019]s) (?:first |full )?name is|(?:please )?call me|(?:the )?user (?:is called|is named|goes by)) (\p{Lu}[\p{L}'\u2019-]{1,20})/iu;
+const NAMED = /^(?:(?:my|their|his|her|(?:the )?user['\u2019]s) (?:first |full )?name is|(?:please )?call me|call the user|(?:the )?user (?:is called|is named|goes by)) (\p{Lu}[\p{L}'\u2019-]{1,20})/iu;
 
 // Joebot greets people by name once it has been told to remember it.
 function nameIn(memories) {
@@ -632,7 +632,7 @@ async function loadMemory() {
 }
 
 async function clearMemory() {
-  if (!(await confirmAction('Forget everything?', 'Every saved memory will be removed from this machine. This cannot be undone.', 'Forget everything'))) {
+  if (!(await confirmAction('Forget everything?', 'Everything in this list will be removed from this machine. What Joebot knows about single projects stays. This cannot be undone.', 'Forget everything'))) {
     return;
   }
   try {

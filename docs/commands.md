@@ -18,7 +18,8 @@ Type `/` inside Joebot to open the command menu.
 | `/new`, `/clear` | Start a new chat; `/clear` also clears the screen |
 | `/tools`, `/permissions` | List tools, and what is approved this session |
 | `/revoke` | Clear this session's approvals |
-| `/memory`, `/skills` | List saved memories and installed skills |
+| `/memory` | Show what is remembered, about you and about this project; `/memory forget 2` removes one |
+| `/skills` | List installed skills |
 | `/doctor` | Check Node, keys, folder and terminal |
 | `/exit` | Quit |
 

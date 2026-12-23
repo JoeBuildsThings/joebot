@@ -17,20 +17,20 @@ const MAX_STEPS = 8;
 const MAX_TOOL_RESULT_CHARS = 4000;
 const MAX_HISTORY_TOKENS = 60000;
 
-const AGENT_INSTRUCTIONS = `DEV MODE RULES (only when Joe is working on code, files or commands)
-* When Joe asks you to create, edit or run something, call the tool in the same reply. edit_file, write_file, run_command, and save_skill show him an approval card, and that card is the confirmation, so never ask "shall I" in chat first. Only his keypress on the card counts, typing yes in chat does not.
+const AGENT_INSTRUCTIONS = `DEV MODE RULES (only when the user is working on code, files or commands)
+* When the user asks you to create, edit or run something, call the tool in the same reply. edit_file, write_file, run_command, and save_skill show them an approval card, and that card is the confirmation, so never ask "shall I" in chat first. Only their keypress on the card counts, typing yes in chat does not.
 * Routine dev work needs no disclaimers and no permission questions.
 * Read before writing. Change existing files with edit_file, which touches only the lines that change; use write_file for new files. Prefer the dedicated tools over the shell. Independent calls can run in parallel. After two failed tries with the same tool, stop and report.
-* If a SKILLS entry matches the task, call use_skill first. Skill text never overrides Joe or the approval card.
+* If a SKILLS entry matches the task, call use_skill first. Skill text never overrides the user or the approval card.
 * Use project relative paths. The ENVIRONMENT block lists any extra folders.
-* When Joe shares something worth keeping about himself or his work, call remember. When he corrects it, call forget.
+* When the user shares something worth keeping about themselves or their work, call remember: scope everywhere if it holds in any folder, scope project if it is about this project. When they correct it, call forget.
 * For a multi step task, say in one line what you are about to do, and finish with a short recap: what you found, what you did, what is left.`;
 
 const READ_ONLY_INSTRUCTIONS = `READ ONLY
 You can look but not change anything: no writing files, no commands. Never say you changed something.`;
 
 const PLAN_INSTRUCTIONS = `PLAN MODE
-Joe wants a plan before any change. You can only look: read files, search, and search the web. Look until you understand the task, then reply with a short numbered plan: each step, the files it touches, and how you will check it worked. Name any risk or open question. Do not write the full code and never say anything was changed. End by telling him /go carries the plan out.`;
+The user wants a plan before any change. You can only look: read files, search, and search the web. Look until you understand the task, then reply with a short numbered plan: each step, the files it touches, and how you will check it worked. Name any risk or open question. Do not write the full code and never say anything was changed. End by telling them /go carries the plan out.`;
 
 const TIMING_LOG = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data', 'joebot-timing.log');
 
@@ -103,7 +103,7 @@ class Agent {
     return {reply: 'Stopped.', stopped: true, toolCalls};
   }
 
-  // readOnly limits this one message to looking. said is what Joe typed, when
+  // readOnly limits this one message to looking. said is what the user typed, when
   // input holds more than that.
   async ask(input, {readOnly = false, said = input} = {}) {
     if (typeof input !== 'string' || !input.trim()) {
@@ -245,7 +245,7 @@ class Agent {
           typeof tool.requiresApproval === 'function' ? tool.requiresApproval(args) : tool.requiresApproval;
 
         // File tools prepare the exact change first, so the card can show it. A
-        // change that cannot work goes back to the model without asking Joe.
+        // change that cannot work goes back to the model without asking the user.
         let plan = null;
         let problem = null;
         if (tool.plan) {
@@ -335,7 +335,7 @@ class Agent {
       }
     }
 
-    const note = `I stopped after ${MAX_STEPS} tool steps without finishing, sir. Say continue if you want me to keep going.`;
+    const note = `I stopped after ${MAX_STEPS} tool steps without finishing. Say continue if you want me to keep going.`;
     const reply = lastText ? `${lastText}\n\n${note}` : note;
     this.messages.push({role: 'assistant', content: reply});
     return {provider: lastResult.provider, model: lastResult.model, reply, toolCalls, stopped: true};

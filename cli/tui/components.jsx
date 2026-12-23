@@ -54,7 +54,7 @@ export const COMMANDS = [
   ['/tools', 'List tools and approvals'],
   ['/permissions', 'List session approvals'],
   ['/revoke', 'Clear session approvals'],
-  ['/memory', 'List saved memories'],
+  ['/memory', 'What it remembers: /memory forget 1'],
   ['/skills', 'List installed skills'],
   ['/doctor', 'Check setup and keys'],
   ['/clear', 'Clear screen, start fresh'],
@@ -219,7 +219,7 @@ export function Welcome() {
       ) : null}
       <Text> </Text>
       <Text>
-        At your service, sir. <Text dimColor>{width < 44 ? '' : 'Type '}</Text>
+        At your service. <Text dimColor>{width < 44 ? '' : 'Type '}</Text>
         <Text color={CYAN}>/</Text>
         <Text dimColor> for commands.</Text>
       </Text>
@@ -347,7 +347,7 @@ function summarize(event) {
     case 'save_skill':
       return 'Skill saved';
     case 'remember':
-      return 'Saved';
+      return result.status === 'already_known' ? 'Already known' : result.scope === 'project' ? 'Saved for this project' : 'Saved for every project';
     case 'forget':
       return 'Forgotten';
     default:

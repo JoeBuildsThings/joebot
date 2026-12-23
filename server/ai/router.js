@@ -1,7 +1,7 @@
 import models from '../config/models.js';
 import personality from './personality.js';
 import {environmentBlock} from '../platform.js';
-import * as profileMemory from './profileMemory.js';
+import {memoryBlock} from './memory.js';
 import {skillsBlock} from './skills.js';
 import {instructionsBlock} from './instructions.js';
 import {estimateTokens, fitMessages} from './context.js';
@@ -17,18 +17,6 @@ function abortError() {
   return error;
 }
 
-function buildMemoryBlock() {
-  const memories = profileMemory.getMemories();
-
-  if (!memories.length) {
-    return '';
-  }
-
-  const list = memories.map(item => `* ${item}`).join('\n');
-
-  return `PERSONAL MEMORY\n${list}`;
-}
-
 function runtimeBlock(list) {
   const [first, ...rest] = list.map(item => item.model);
   const fallback = rest.length
@@ -37,8 +25,8 @@ function runtimeBlock(list) {
   return `RUNTIME\nYou run on ${endpoint.name}, model ${first}.${fallback} If asked which model you are, say this.`;
 }
 
-function buildSystemPrompt(systemAddition = '', list) {
-  const parts = [personality, environmentBlock(), runtimeBlock(list), buildMemoryBlock(), skillsBlock(), systemAddition, instructionsBlock()];
+function buildSystemPrompt(systemAddition = '', list, projectMemory) {
+  const parts = [personality, environmentBlock(), runtimeBlock(list), memoryBlock({project: projectMemory}), skillsBlock(), systemAddition, instructionsBlock()];
   return parts.filter(Boolean).join('\n\n');
 }
 
@@ -77,14 +65,15 @@ export async function generate({
   onReset = null,
   signal = null,
   prefer = null,
-  exact = false
+  exact = false,
+  projectMemory = true
 }) {
   // exact sends only the preferred model, with no fallback, for health checks.
   const list = exact && prefer ? models.all.filter(item => item.model === prefer.model) : orderCandidates(prefer);
   if (!list.length) {
     throw new Error(`${prefer?.model} is not in the model list.`);
   }
-  const systemPrompt = buildSystemPrompt(systemAddition, list);
+  const systemPrompt = buildSystemPrompt(systemAddition, list, projectMemory);
   const fixedTokens = estimateTokens(systemPrompt) + estimateTokens(JSON.stringify(tools || []));
   const inputTokens = Math.min(...list.map(item => item.inputTokens || 30000));
   const budget = Math.max(500, inputTokens - fixedTokens);

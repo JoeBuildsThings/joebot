@@ -8,6 +8,8 @@ Joebot is a coding agent for the terminal. You describe the problem, it reads th
 
 It runs on free models by default, or on any key you already have.
 
+I built it because I wanted something that works like Claude Code and Codex, but on whatever API I have. I guess I just needed a terminal guy.
+
 ![A Joebot session: it finds a coupon bug, shows the edit as a diff, waits for y, then runs the tests](assets/demo.gif)
 
 <sub>The real terminal app, recorded with scripted model replies.</sub>
@@ -22,7 +24,7 @@ cd joebot
 npm run setup
 ```
 
-Setup downloads the packages, asks which model service you want, checks your key with one test message, and puts `joebot` on your PATH. It works on Linux, macOS, Windows and Termux.
+Setup downloads the packages, asks which model service you want and what to call you, checks your key with one test message, and puts `joebot` on your PATH. It works on Linux, macOS, Windows and Termux.
 
 If you have no key, make one at [openrouter.ai/keys](https://openrouter.ai/keys). It costs nothing and gives you 50 requests a day. A small fix uses about four: one to search, one to edit, one to run the tests, one to tell you what happened.
 
@@ -60,6 +62,19 @@ It stays inside the folder you started it in. It will not open `.env` or `.ssh`,
 
 None of that makes a model trustworthy. A web page or a file can still talk it into suggesting something stupid, so read the command before you press `y`. [How the guard works](docs/architecture.md#security-model).
 
+## What it remembers
+
+Tell it something once and it can keep it:
+
+```
+> remember that prices here are stored in kobo
+> remember that I like short answers
+```
+
+The first is about this project, so only this project sees it. The second is about you, so it follows you everywhere. Every subfolder and worktree of a git repository shares one memory.
+
+Both are plain text files in `~/.joebot` on your own machine. Nothing is synced, but what applies is sent to your model service with each message, like the rest of the chat. `/memory` shows it, and `/memory forget 2` drops one. [More on memory](docs/configuration.md#memory).
+
 ## Other models
 
 Run `joebot --setup` again, or put this in `.env`:
@@ -80,7 +95,6 @@ The model has to support tool calling. Without it Joebot can talk but cannot rea
 * `/undo` covers files it edited, not what a command did. Use git for that.
 * Free models are often busy, and it moves to the next one when that happens. They also make mistakes, so check the diff.
 * No MCP servers and no images yet.
-* It was written for one person, so it calls you Joe, and now and then sir. The manners live in `server/ai/personality.js`.
 
 ## Changing it
 

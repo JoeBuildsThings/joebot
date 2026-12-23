@@ -69,15 +69,19 @@ const SECRET_NAME = new RegExp(
 // password in it, or the known prefixes of common access tokens.
 const SECRET_VALUE = [
   /[a-z][a-z0-9+.-]*:\/\/[^\s/?#@]*:[^\s/?#@]+@/i,
-  /(^|[^A-Za-z0-9])(sk-[\w-]{16,}|gh[a-z]_[A-Za-z0-9]{20,}|github_pat_\w{16,}|A(KIA|SIA)[0-9A-Z]{16}|xox[a-z]-[\w-]{10,})/
+  /(^|[^A-Za-z0-9])(sk-[\w-]{16,}|gsk_\w{20,}|tvly-[\w-]{16,}|AIza[\w-]{30,}|gh[a-z]_[A-Za-z0-9]{20,}|github_pat_\w{16,}|A(KIA|SIA)[0-9A-Z]{16}|xox[a-z]-[\w-]{10,})/
 ];
 const KEEP = new Set(['SSH_AUTH_SOCK', 'GPG_AGENT_INFO']);
+
+export function holdsSecret(text) {
+  return SECRET_VALUE.some(pattern => pattern.test(String(text)));
+}
 
 export function childEnv(source = process.env) {
   const env = {};
 
   for (const [name, value] of Object.entries(source)) {
-    const secret = SECRET_NAME.test(name) || SECRET_VALUE.some(pattern => pattern.test(String(value)));
+    const secret = SECRET_NAME.test(name) || holdsSecret(value);
     if (KEEP.has(name) || !secret) {
       env[name] = value;
     }
@@ -189,7 +193,7 @@ export function runCommand(command, signal) {
     if (touchesOutsideProject(command)) {
       reject(
         new Error(
-          'That command points at a path outside the project folder, so it did not run. Confirm with Joe before working outside the project.'
+          'That command points at a path outside the project folder, so it did not run. Confirm with the user before working outside the project.'
         )
       );
       return;

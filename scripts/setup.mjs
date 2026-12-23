@@ -8,6 +8,7 @@ import path from 'node:path';
 import readline from 'node:readline';
 import {readEndpoint} from '../server/config/endpoint.js';
 import {available, generate} from '../server/ai/providers/chat.js';
+import {rememberName} from '../server/ai/memory.js';
 import {mergeEnv, unsafeValue} from './envfile.mjs';
 
 const ENV_FILE = process.env.JOEBOT_ENV_FILE || path.join(root, '.env');
@@ -159,12 +160,21 @@ async function main() {
     settings.JOEBOT_FALLBACKS = '';
   }
 
+  const name = (await ask('\nWhat should JOEBOT call you? Enter to skip: ')).replace(/\s+/g, ' ').replace(/[.\s]+$/, '').slice(0, 40);
+
   const old = fs.existsSync(ENV_FILE) ? fs.readFileSync(ENV_FILE, 'utf8') : '';
   fs.writeFileSync(ENV_FILE, mergeEnv(old, settings), {mode: 0o600});
   if (process.platform !== 'win32') {
     fs.chmodSync(ENV_FILE, 0o600);
   }
   console.log(`\nSaved to ${ENV_FILE}`);
+  if (name) {
+    try {
+      rememberName(name);
+    } catch (error) {
+      console.log(`Your name was not saved: ${error.message}`);
+    }
+  }
 
   const endpoint = readEndpoint({...asEnv(), JOEBOT_ALLOW_PAID: process.env.JOEBOT_ALLOW_PAID});
   const {buildModelList} = await import('../server/config/models.js');
