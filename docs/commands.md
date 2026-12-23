@@ -47,3 +47,9 @@ Every key is on a normal keyboard and on a phone terminal's extra keys row.
 ## What undo covers
 
 `/undo` covers files Joebot wrote or edited. It does not cover what a command did, so use git for that. The old versions are kept in the `data` folder inside the Joebot folder: up to 100 changes or 50 MB, whichever comes first.
+
+## The web page
+
+`npm start` in the Joebot folder opens a chat page at http://127.0.0.1:8765. It runs only on your machine and only chats: it cannot read files or run commands.
+
+![The Joebot web page, showing a chat about a loop bug](../assets/web.png)

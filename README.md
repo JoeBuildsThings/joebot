@@ -1,24 +1,20 @@
-<div align="center">
-
-<img src="public/logo.svg" alt="" width="120" height="120">
+<img src="public/logo.svg" alt="" width="72">
 
 # Joebot
 
-**An AI agent for your terminal that asks before it changes anything.**
+[![tests](https://github.com/JoeBuildsThings/joebot/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/JoeBuildsThings/joebot/actions/workflows/test.yml)
 
-[![Tests](https://github.com/JoeBuildsThings/joebot/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/JoeBuildsThings/joebot/actions/workflows/test.yml)
-[![Node 20.12+](https://img.shields.io/badge/node-20.12%2B-4d9dff)](https://nodejs.org)
-[![License: ISC](https://img.shields.io/badge/license-ISC-4d9dff)](LICENSE)
+Joebot is a coding agent for the terminal. You describe the problem, it reads the code, shows you the edit it wants to make, and waits for you to press `y`.
 
-<img src="assets/screenshot.png" alt="Joebot in a terminal: it searches the code, finds a coupon bug, fixes the file and runs the tests" width="760">
+It runs on free models by default, or on any key you already have.
 
-</div>
+![A Joebot session: it finds a coupon bug, shows the edit as a diff, waits for y, then runs the tests](assets/demo.gif)
 
-Joebot reads your code, edits files, runs commands and searches the web, using whichever AI model you choose. It starts free on OpenRouter, and works with OpenAI, Gemini, Groq, Anthropic, Ollama or any other service that speaks the OpenAI chat format.
+<sub>The real terminal app, recorded with scripted model replies.</sub>
 
-## Quick start
+## Install
 
-You need [Node.js](https://nodejs.org) 20.12 or newer and [Git](https://git-scm.com).
+You need Node 20.12 or newer.
 
 ```bash
 git clone https://github.com/JoeBuildsThings/joebot.git
@@ -26,100 +22,68 @@ cd joebot
 npm run setup
 ```
 
-That one setup step installs everything, asks which service to use, takes your key without showing it, tests the model you pick, and adds the `joebot` command. Then open any project and start:
+Setup downloads the packages, asks which model service you want, checks your key with one test message, and puts `joebot` on your PATH. It works on Linux, macOS, Windows and Termux.
 
-```bash
-cd ~/projects/my-app
-joebot
+If you have no key, make one at [openrouter.ai/keys](https://openrouter.ai/keys). It costs nothing and gives you 50 requests a day. A small fix uses about four: one to search, one to edit, one to run the tests, one to tell you what happened.
+
+To update, `git pull` in the same folder. New packages install themselves the next time you start it.
+
+## Use
+
+Start it inside the project you want to work on, then type what you want:
+
+```
+$ cd ~/projects/shop
+$ joebot
+
+> why does the total go negative when the cart is empty?
+> /plan move the prices into the database
+> /go
+> /undo
 ```
 
-The same steps work on Windows, macOS, Linux and Android (in Termux). To update, run `git pull` in the Joebot folder; anything new installs itself the next time you start it.
+`/plan` makes it read and propose without touching anything. `/go` does what it proposed. `/undo` puts back the files from your last message, even if you closed the terminal in between. `/review` reads your uncommitted changes and looks for bugs. The rest are in [commands](docs/commands.md).
 
-## Features
-
-* **Works on real code.** It searches, reads, edits and runs, for up to 8 steps per message.
-* **Asks first.** Every file write waits for your approval, and so does every command until you allow that exact one for the session. The card shows the exact lines that change.
-* **Plans first, if you like.** `/plan` looks and proposes without touching anything, and `/go` carries the plan out.
-* **Takes it back.** `/undo` restores every file changed for your last message, even after a restart.
-* **Any model.** Bring your own service, key and model, or run a local one with no key at all.
-* **Keeps going.** List up to three models, and it moves to the next when one is busy or down.
-* **Remembers.** Saved chats can be reopened, and it keeps the facts you ask it to.
-* **Fits any terminal.** The layout adapts from 40 columns to full width, and respects `NO_COLOR`.
-
-## Choose a model
-
-`npm run setup` handles this for you. To set it by hand, put three lines in `.env`:
+It also answers a single question and exits, for use in scripts:
 
 ```bash
-JOEBOT_BASE_URL=https://api.openai.com/v1
-JOEBOT_API_KEY=your key
-JOEBOT_MODEL=the model id
+git diff | joebot -p "write a commit message for this"
 ```
 
-Leave out `JOEBOT_BASE_URL` to use OpenRouter, where Joebot uses only free models unless you allow paid ones. Addresses for other services, and every setting, are in the [configuration guide](docs/configuration.md).
+And `npm start` opens a plain chat page at http://127.0.0.1:8765, for when you want to talk and not code.
 
-## Everyday commands
+## What it asks before doing
 
-| Command | What it does |
-|---|---|
-| `/plan add a dark mode` | Propose a plan and change nothing |
-| `/go` | Carry the plan out |
-| `/undo` | Put back the files changed last |
-| `/review` | Look for bugs in your uncommitted changes |
-| `/model` | Show your models or put another one first |
-| `/chats`, `/resume 1` | List recent chats and reopen one |
-| `/permissions` | See what you have approved this session |
-| `/memory` | See what Joebot remembers |
-| `/doctor` | Check your setup |
-| `/help` | Everything else |
+Reading and searching happen without asking. Writing a file or running a command stops and shows you exactly what will happen first. You can approve one command for the whole session, but file edits ask every time.
 
-The full list, with keyboard shortcuts, is in [commands and keys](docs/commands.md).
+It stays inside the folder you started it in. It will not open `.env` or `.ssh`, it hides your keys from the commands it runs, and if you start it in your home folder it turns the file tools off.
 
-For scripts, ask one question and get plain text back:
+None of that makes a model trustworthy. A web page or a file can still talk it into suggesting something stupid, so read the command before you press `y`. [How the guard works](docs/architecture.md#security-model).
+
+## Other models
+
+Run `joebot --setup` again, or put this in `.env`:
 
 ```bash
-git diff | joebot -p "Write a commit message for this"
+JOEBOT_BASE_URL=http://localhost:11434/v1
+JOEBOT_MODEL=qwen3:8b
 ```
 
-In this mode Joebot can read your project but cannot change it.
+That one is Ollama on your own machine. OpenAI, Gemini, Groq, Anthropic and anything else with an OpenAI style address work the same way, with a `JOEBOT_API_KEY` line added. Addresses and the other settings are in [configuration](docs/configuration.md).
 
-Joebot also follows the project's `AGENTS.md`, the instruction file shared by many coding agents.
+The model has to support tool calling. Without it Joebot can talk but cannot read your files.
 
-## Web page
+## Known limits
 
-Prefer a browser? Run `npm start` in the Joebot folder and open http://127.0.0.1:8765.
+* It stops after 8 steps and asks whether to carry on. Big jobs need a few rounds.
+* Commands are cut off after 30 seconds. Raise `JOEBOT_COMMAND_TIMEOUT_MS` if your tests are slow.
+* `/undo` covers files it edited, not what a command did. Use git for that.
+* Free models are often busy, and it moves to the next one when that happens. They also make mistakes, so check the diff.
+* No MCP servers and no images yet.
+* It was written for one person, so it calls you Joe, and now and then sir. The manners live in `server/ai/personality.js`.
 
-<div align="center">
-<img src="assets/web.png" alt="The Joebot web page, showing a chat about a loop bug" width="760">
-</div>
+## Changing it
 
-The page runs only on your machine and only chats. It cannot read files or run commands.
+`npm test` runs everything without a key or a network. Read [AGENTS.md](AGENTS.md) first, it is short. [How it works](docs/architecture.md) explains the code, and [troubleshooting](docs/troubleshooting.md) covers the errors people hit.
 
-## Safety
-
-An agent that runs commands needs firm limits, so Joebot starts strict:
-
-* Its file tools reach only the folder you start it in, plus shared storage on Android. They never open secrets such as `.env` and `.ssh`.
-* Commands run without your keys and tokens in their environment, and known destructive ones are refused.
-* Approval takes a keypress on the card. Nothing the model writes can approve itself.
-
-Text from a web page or file can still try to mislead a model, so read each command before you approve it. The details are in the [security model](docs/architecture.md#security-model).
-
-## Documentation
-
-* [Configuration](docs/configuration.md): services, keys, every setting and free limits
-* [Commands and keys](docs/commands.md)
-* [How it works](docs/architecture.md): the agent loop, code layout and security model
-* [Troubleshooting](docs/troubleshooting.md)
-
-## Development
-
-```bash
-npm test
-```
-
-The tests need no API key or network. GitHub runs them on Linux and Windows with Node 20, 22 and 24, and on macOS for pull requests. Read [AGENTS.md](AGENTS.md) before you send a change.
-
-## License
-
-[ISC](LICENSE), by [Adebiyi Joseph Ayomide](https://github.com/JoeBuildsThings)
+ISC licence. Made by [Adebiyi Joseph Ayomide](https://github.com/JoeBuildsThings).
