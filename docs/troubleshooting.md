@@ -11,9 +11,11 @@ Start with `/doctor` inside Joebot. It checks Node, your keys, the folder and th
 | `OpenRouter rate limit reached` | You hit the free limit. Wait for the reset time shown, or check `/usage`. |
 | `The model is busy at its provider` | That model's shared free pool is full for everyone. Wait a minute, or move another model first with `/model`. |
 | `is not a free model` | On OpenRouter, use an id that ends in `:free`, or set `JOEBOT_ALLOW_PAID=1`. |
+| `did not answer within`, `stopped in the middle of its answer` | Every model you set went silent. Try again, or pick another with `/model`. A big local model on a slow machine can need longer: raise `JOEBOT_TIMEOUT_MS`. |
 | `Trying again in` | The service was busy. Joebot waits and retries by itself; `Esc` stops it. |
 | `this reply is cut short` | The model hit its own length limit. Say `continue`. |
 | `same call 3 times in a row` | The model was stuck in a loop. Give it more detail, or pick another with `/model`. |
+| `own git settings start a program` | The folder came with git settings that run something on its files, so `/review` did not start. If you trust it, run `git diff` yourself and pipe it: `git diff \| joebot -p "look for bugs in this"`. |
 | `can hold secrets` | The file name looks like a key or credential file, so Joebot will not open it. Rename it if it holds none. |
 | A model keeps failing | Free models are retired often. Run `npm run models` to see which ones answer, then pick another with `joebot --setup`. |
 | `Could not connect to` | No internet connection, a VPN or proxy in the way, or a local server that is not running. |

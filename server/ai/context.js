@@ -5,6 +5,9 @@ const CHARS_PER_TOKEN = 3.2;
 // are the last to be cut.
 const SHORT_OUTPUT = 400;
 const RECENT_OUTPUTS = 3;
+// A long task keeps this many of its newest steps while anything else can go.
+const RECENT_STEPS = 3;
+const STEPS_NOTE_CHARS = 1200;
 
 export function estimateTokens(text) {
   return Math.ceil(String(text ?? '').length / CHARS_PER_TOKEN);
@@ -147,11 +150,33 @@ function splitTurns(messages) {
   return turns;
 }
 
-// Return a copy of messages that fits budgetTokens. Oldest whole turns go
-// first, so tool calls always stay paired with their results. If the newest
-// turn alone is still too big, its oldest tool outputs are cut down first, as
-// the model has already used them, and then the largest that are left.
-export function fitMessages(messages, budgetTokens) {
+// What a step that is left out did, one line for each call.
+function describeStep([message, ...results]) {
+  return (message.tool_calls || []).map(call => {
+    let args = {};
+    try {
+      args = JSON.parse(call.function.arguments) || {};
+    } catch {}
+    const target = args.path || args.command || args.query || args.pattern || args.name || args.fact || '';
+    const outcome = results.find(result => result.tool_call_id === call.id)?.content || '';
+    const failed = /^\{"error":|"success":false/.test(outcome) ? ' (failed)' : '';
+    return `${call.function.name} ${headTail(String(target).replace(/\s+/g, ' '), 80)}`.trim() + failed;
+  });
+}
+
+function stepsNote(gone) {
+  return headTail(
+    `[Context note: ${gone.length} earlier steps of this task were left out to fit. Oldest first: ${gone.flat().join('; ')}. Read a file again if you need what is in it.]`,
+    STEPS_NOTE_CHARS
+  );
+}
+
+// Return a copy of messages with its old parts trimmed towards budgetTokens.
+// Oldest whole turns go first, so tool calls always stay paired with their
+// results. If the newest turn alone is still too big, its older tool outputs
+// are cut down, as the model has already used them. This is as far as saved
+// history is trimmed. fitMessages does the rest, for one request at a time.
+export function trimHistory(messages, budgetTokens) {
   const turns = splitTurns(messages.map(message => ({...message})));
   const dropped = [];
 
@@ -175,31 +200,77 @@ export function fitMessages(messages, budgetTokens) {
   }
 
   const kept = turns.flat();
-  const outputs = kept.filter(message => message.role === 'tool' && typeof message.content === 'string');
 
-  const cut = message => {
-    const excessChars = (totalTokens(kept) - budgetTokens) * CHARS_PER_TOKEN * 1.1;
-    message.content = headTail(message.content, Math.max(SHORT_OUTPUT, Math.floor(message.content.length - excessChars)));
-  };
-
-  for (const message of outputs.slice(0, -RECENT_OUTPUTS)) {
+  for (const message of outputsIn(kept).slice(0, -RECENT_OUTPUTS)) {
     if (totalTokens(kept) <= budgetTokens) {
       break;
     }
     if (message.content.length > SHORT_OUTPUT) {
-      cut(message);
+      cutOutput(message, totalTokens(kept) - budgetTokens);
     }
-  }
-
-  for (let pass = 0; pass < 12 && totalTokens(kept) > budgetTokens; pass++) {
-    const [largest] = [...outputs].sort((a, b) => b.content.length - a.content.length);
-
-    if (!largest || largest.content.length <= SHORT_OUTPUT) {
-      break;
-    }
-
-    cut(largest);
   }
 
   return kept;
+}
+
+function outputsIn(messages) {
+  return messages.filter(message => message.role === 'tool' && typeof message.content === 'string');
+}
+
+function cutOutput(message, excessTokens) {
+  const excessChars = excessTokens * CHARS_PER_TOKEN * 1.1;
+  message.content = headTail(message.content, Math.max(SHORT_OUTPUT, Math.floor(message.content.length - excessChars)));
+}
+
+// Return a copy of messages that fits budgetTokens, for one request. A long
+// task is a single turn, so when that alone is too big its oldest steps are
+// left out, and the model is told what they did. A step goes whole: services
+// refuse a call without its result, or without the reasoning behind it. Only
+// the newest step always stays, because the model is waiting for its results.
+export function fitMessages(messages, budgetTokens) {
+  const kept = trimHistory(messages, budgetTokens);
+  const first = kept.findIndex(message => message.role === 'assistant');
+
+  if (totalTokens(kept) <= budgetTokens || first < 1) {
+    return kept;
+  }
+
+  const start = kept.slice(0, first);
+  const task = start.at(-1);
+  const asked = task.content;
+  const steps = [];
+  for (const message of kept.slice(first)) {
+    if (message.role === 'assistant') {
+      steps.push([]);
+    }
+    steps.at(-1).push(message);
+  }
+
+  const gone = [];
+  const leaveOut = keep => {
+    const sizes = steps.map(totalTokens);
+    let size = sizes.reduce((sum, item) => sum + item, 0);
+    while (steps.length > keep && totalTokens(start) + size > budgetTokens) {
+      gone.push(describeStep(steps.shift()));
+      size -= sizes.shift();
+      task.content = `${asked}\n\n${stepsNote(gone)}`;
+    }
+  };
+
+  leaveOut(RECENT_STEPS);
+
+  for (let pass = 0; pass < 12; pass++) {
+    const excess = totalTokens(start) + totalTokens(steps.flat()) - budgetTokens;
+    const [largest] = outputsIn(steps.flat()).sort((a, b) => b.content.length - a.content.length);
+
+    if (excess <= 0 || !largest || largest.content.length <= SHORT_OUTPUT) {
+      break;
+    }
+
+    cutOutput(largest, excess);
+  }
+
+  leaveOut(1);
+
+  return [...start, ...steps.flat()];
 }

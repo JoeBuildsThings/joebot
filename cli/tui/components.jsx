@@ -5,6 +5,7 @@ import fs from 'fs';
 import {g, wordmark} from './glyphs.js';
 import {editorRows} from './editor.js';
 import models from '../../server/config/models.js';
+import {projectRootProblem} from '../../server/platform.js';
 
 const VERSION = (() => {
   try {
@@ -728,6 +729,9 @@ function approvalLines(tool, args, showAll) {
   } else if (tool === 'write_file') {
     // One final newline ends the last line, it does not start another.
     lines = visible(args.content).replace(/\n$/, '').split('\n');
+  } else if (tool === 'remember') {
+    // Saved as one line, so shown as one.
+    lines = [visible(String(args.fact ?? '').replace(/\s+/g, ' ').trim())];
   } else {
     lines = visible(JSON.stringify(args, null, 1)).split('\n');
   }
@@ -769,19 +773,20 @@ function DiffBody({change, showDetail, room}) {
 }
 
 // The thing being approved sits behind its own gutter: numbered lines for a
-// file, a shell prompt for a command.
+// file, a shell prompt for a command, a plain bar for a memory.
 function ApprovalBody({approval, showDetail, room}) {
   const {shown, more} = approvalLines(approval.tool, argsOf(approval), showDetail);
   const command = approval.tool === 'run_command';
   const digits = String(shown.length).length;
-  const lead = i => (command ? (i ? '  ' : '$ ') : `${String(i + 1).padStart(digits)} ${g.bar} `);
+  const numbered = approval.tool !== 'remember';
+  const lead = i => (command ? (i ? '  ' : '$ ') : `${numbered ? `${String(i + 1).padStart(digits)} ` : ''}${g.bar} `);
   const size = lead(0).length;
   return (
     <Box flexDirection="column" marginY={1}>
       {shown.map((line, i) =>
         wrapRows(line, Math.max(8, room - size)).map((part, j) => (
           <Text key={`${i}.${j}`}>
-            <Text dimColor>{j ? (command ? '  ' : `${' '.repeat(digits)} ${g.bar} `) : lead(i)}</Text>
+            <Text dimColor>{j ? (command ? '  ' : `${numbered ? ' '.repeat(digits + 1) : ''}${g.bar} `) : lead(i)}</Text>
             <Text color={command ? CYAN : CODE_COLOR} bold={command}>
               {part || ' '}
             </Text>
@@ -807,6 +812,8 @@ function approvalTitle(tool, args, change) {
       return ['Write this file?', `${visible(args.path)} ${g.sep} ${count(String(args.content || '').replace(/\n$/, '').split('\n').length, 'line')}`];
     case 'save_skill':
       return ['Save this skill?', visible(args.name)];
+    case 'remember':
+      return ['Remember this?', args.scope === 'everywhere' || projectRootProblem ? 'In every project' : 'Only in this project'];
     default:
       return [`Allow ${toolLabel(tool, args, 40)}?`, ''];
   }

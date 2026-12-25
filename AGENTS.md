@@ -36,6 +36,10 @@ joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling a
 
 ## Change log
 
+- 2026-12-25: remember asks first, every time, and the card shows the exact words. A memory goes out with every later message, so nothing may save one without the user seeing it. It does not ask when nothing would be saved (wouldSave).
+- 2026-12-25: Every git command goes through git() in server/tools/git.js, which never starts a program from the folder's own settings. Use it for any new git command, with DIFF_OPTIONS and hasOwnFilters when files are compared. test/git.test.js holds the tricks it must resist.
+- 2026-12-25: A long task stays inside JOEBOT_INPUT_TOKENS. fitMessages in server/ai/context.js leaves out its oldest steps for one request, each whole: the call, its reasoning and its results. Saved history keeps them, so trimHistory must never drop a step.
+- 2026-12-25: JOEBOT_TIMEOUT_MS counts silence, not the whole reply, and a silent model gives way to the next one. Every request is a stream, so the router can tell slow from dead. chat.js must call onPiece for every piece that arrives.
 - 2026-12-23: Reasoning is kept. chat.js returns it as thinking, the agent stores it on the message, and chat.js sends it back only to the service it came from. Never drop it from a message that has tool calls.
 - 2026-12-23: The router waits and retries when every model is busy (JOEBOT_RETRIES). The step limit is 20 (JOEBOT_MAX_STEPS), and three identical calls in a row stop the task.
 - 2026-12-23: search_code takes patterns and file filters, find_files is new, and both skip what git ignores. Matching runs in server/tools/searchworker.js. Keep it off the main thread.

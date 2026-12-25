@@ -32,7 +32,7 @@ Pick a model that supports tool calling, or Joebot can chat but cannot read file
 | `JOEBOT_FALLBACKS` | Up to two more models, comma separated, tried when the first is busy. |
 | `JOEBOT_ALLOW_PAID` | OpenRouter only. Set to `1` to allow models that cost credit. |
 | `TAVILY_API_KEY` | Turns on web search. |
-| `JOEBOT_TIMEOUT_MS` | How long to wait for a reply. Default 90000. |
+| `JOEBOT_TIMEOUT_MS` | How long a model may stay silent before Joebot tries your next one. A reply that is still arriving is never cut off. Default 90000. |
 | `JOEBOT_RETRIES` | How often to try again when every model is busy. Default 2, up to 5, and `0` turns it off. |
 | `JOEBOT_MAX_STEPS` | Steps before it stops and asks whether to carry on. Default 20, up to 100. |
 | `JOEBOT_COMMAND_TIMEOUT_MS` | How long a shell command may run. Default 30000. |
@@ -57,6 +57,7 @@ The free OpenRouter defaults are `nvidia/nemotron-3-ultra-550b-a55b:free`, then 
 * A project is a git repository, with all its subfolders and worktrees. Without git it is the folder you started Joebot in. In your home folder there is no project, so facts go to the list about you.
 * If you move or rename a project folder, Joebot sees a new project. To keep its memory, copy the old `MEMORY.md` into the folder `/memory` now shows.
 * About 4000 characters of each list are sent with a message, newest facts first. Older ones stay in the file, and `/memory` says when that happens.
+* Joebot shows you the exact words and asks before it saves one.
 * Text that looks like an API key or token is not saved.
 * The web page uses only the list about you.
 * Before version 1.2.0 there was one list for everything, in the Joebot folder. It moves to the list about you the first time memory is read.

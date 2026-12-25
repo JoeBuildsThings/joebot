@@ -108,3 +108,68 @@ test('bug a regression: twelve turns with large listings stay under the Groq bud
   const fitted = fitMessages(messages, 6000 - fixed);
   assert.ok(fixed + estimateTokens(JSON.stringify(fitted)) <= 6000);
 });
+
+// One long task: a single request, then many steps that each write a file.
+function longTask(steps, chars) {
+  const messages = [{role: 'user', content: 'build the site'}];
+  for (let i = 0; i < steps; i++) {
+    messages.push(
+      {
+        role: 'assistant',
+        content: null,
+        tool_calls: [{id: `w${i}`, type: 'function', function: {name: 'write_file', arguments: JSON.stringify({path: `page${i}.html`, content: 'x'.repeat(chars)})}}],
+        thinking: {field: 'reasoning', value: `why ${i}`}
+      },
+      {role: 'tool', tool_call_id: `w${i}`, name: 'write_file', content: '{"bytesWritten":1}'}
+    );
+  }
+  return messages;
+}
+
+test('one long task stays inside the budget by leaving out its oldest steps whole', () => {
+  const fitted = fitMessages(longTask(12, 18000), 20000);
+  assert.ok(estimateTokens(JSON.stringify(fitted)) <= 20000);
+  assert.match(fitted[0].content, /^build the site/);
+  assert.equal(fitted.at(-1).tool_call_id, 'w11');
+  const steps = fitted.slice(1);
+  assert.ok(steps.length >= 6);
+  for (let i = 0; i < steps.length; i += 2) {
+    assert.equal(steps[i].tool_calls[0].id, steps[i + 1].tool_call_id);
+    assert.equal(steps[i].thinking.value, `why ${steps[i].tool_calls[0].id.slice(1)}`);
+    assert.ok(JSON.parse(steps[i].tool_calls[0].function.arguments).content.length === 18000);
+  }
+});
+
+test('the model is told which steps were left out and which of them failed', () => {
+  const messages = longTask(12, 18000);
+  messages[4].content = '{"error":"Tool \\"write_file\\" was denied by the user."}';
+  messages[6].content = '{"stdout":"","stderr":"boom","exitCode":1,"success":false}';
+  const [task] = fitMessages(messages, 20000);
+  assert.match(task.content, /\[Context note: 9 earlier steps of this task were left out to fit/);
+  assert.match(task.content, /write_file page0\.html; write_file page1\.html \(failed\); write_file page2\.html \(failed\); write_file page3\.html;/);
+  assert.doesNotMatch(task.content, /page9\.html/);
+});
+
+test('old steps go before the newest output is cut', () => {
+  const messages = longTask(6, 9000);
+  messages.push(
+    {role: 'assistant', content: null, tool_calls: [{id: 'r', type: 'function', function: {name: 'read_file', arguments: '{"path":"a.js"}'}}]},
+    {role: 'tool', tool_call_id: 'r', name: 'read_file', content: 'y'.repeat(8000)}
+  );
+  const fitted = fitMessages(messages, 10000);
+  assert.ok(estimateTokens(JSON.stringify(fitted)) <= 10000);
+  assert.equal(fitted.at(-1).content.length, 8000);
+});
+
+test('the newest step is kept whatever its size, because the model is waiting for it', () => {
+  const fitted = fitMessages(longTask(4, 60000), 5000);
+  assert.deepEqual(fitted.map(message => message.role), ['user', 'assistant', 'tool']);
+  assert.equal(fitted.at(-1).tool_call_id, 'w3');
+});
+
+test('leaving out steps does not change the caller history', () => {
+  const messages = longTask(12, 18000);
+  const before = JSON.stringify(messages);
+  fitMessages(messages, 20000);
+  assert.equal(JSON.stringify(messages), before);
+});
