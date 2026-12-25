@@ -1,5 +1,6 @@
 // joebot -p "question": one answer on standard output, then exit, for scripts
 // and pipes. Nobody is there to approve anything, so it can only read.
+import {stripVTControlCharacters} from 'util';
 import Agent from './agent.js';
 import {saveSession} from './sessions.js';
 import {addEvent, compactItem} from './transcript.js';
@@ -53,7 +54,8 @@ export async function oneShot(question, chat = null) {
     process.exitCode = 130;
   });
   const result = await agent.ask(input, {readOnly: true, said: question.trim() || input});
-  process.stdout.write(`${result.reply}\n`);
+  // A reply can repeat what a file holds, codes that steer a terminal included.
+  process.stdout.write(`${stripVTControlCharacters(result.reply)}\n`);
   if (result.notice) {
     console.error(result.notice);
   }

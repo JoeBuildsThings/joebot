@@ -109,6 +109,16 @@ test('a chat is opened by its number from any folder, and carries on in its own'
   }
 });
 
+test('an answer cannot steer the terminal it is printed on', async () => {
+  const [data, cwd] = [scratch(), scratch()];
+  const model = await startModel([reply('Read \x1b]52;c;ZXZpbA==\x07this\x1b[2J file.\n\tIndented.')]);
+  const result = await joebot(['-p', 'read it'], {env: {...model.env, JOEBOT_DATA_DIR: data}, cwd});
+  assert.equal(result.out, 'Read this file.\n\tIndented.\n');
+  await model.close();
+  fs.rmSync(data, {recursive: true, force: true});
+  fs.rmSync(cwd, {recursive: true, force: true});
+});
+
 test('help, version and a wrong option answer without starting', async () => {
   assert.match((await joebot(['--help'])).out, /joebot -p/);
   assert.match((await joebot(['--version'])).out, /^\d+\.\d+\.\d+\n$/);
