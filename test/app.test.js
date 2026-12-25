@@ -3,11 +3,15 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {openTerminal, reply, startModel} from './helpers.js';
+import {call, calls, openTerminal, reply, startModel} from './helpers.js';
 
 const data = fs.mkdtempSync(path.join(os.tmpdir(), 'joebot_app_'));
 const elsewhere = fs.mkdtempSync(path.join(os.tmpdir(), 'joebot_elsewhere_'));
-const model = await startModel([body => reply(`Answer to: ${body.messages.at(-1).content}`)]);
+// Answers with what was said last, unless a test puts steps in script.
+let script = [];
+const model = await startModel([body => (script.length ? script.shift()(body) : reply(`Answer to: ${body.messages.at(-1).content}`))]);
+const steps = (...list) => (script = list.map(step => (typeof step === 'function' ? step : () => step)));
+const lastResult = () => JSON.parse(model.bodies.at(-1).messages.findLast(message => message.role === 'tool').content);
 Object.assign(process.env, model.env, {JOEBOT_DATA_DIR: data});
 const {loadSession, saveSession} = await import('../cli/sessions.js');
 
@@ -92,4 +96,110 @@ test('a chat that is open twice says so instead of overwriting the other window'
   assert.ok(first.chat.number > number, screen);
   assert.equal(loadSession(number).title, 'changed in another window');
   first.close();
+});
+
+const question = calls(call('ask_user', {question: 'Which database should I use?', options: ['SQLite', 'Postgres', 'MySQL']}));
+
+test('a question is answered with the arrows, a number, or words of your own', async () => {
+  for (const [keys, answer] of [
+    [['down', 'enter'], 'Postgres'],
+    [['3'], 'MySQL'],
+    [['enter'], 'SQLite'],
+    [['Mongo, the 3rd one', 'enter'], 'Mongo, the 3rd one']
+  ]) {
+    steps(question, reply('Understood.'));
+    const terminal = await openTerminal();
+    await terminal.say('set up the database');
+    const screen = await terminal.until('Which database should I use?');
+    assert.match(screen, /1 {2}SQLite[\s\S]*2 {2}Postgres[\s\S]*3 {2}MySQL/);
+    assert.match(screen, /type your own answer/i);
+    await terminal.press(...keys);
+    await terminal.until('Understood.');
+    assert.deepEqual(lastResult(), {answer});
+    await terminal.until(new RegExp(`Ask\\s+Which database[\\s\\S]*${answer}`));
+    terminal.close();
+  }
+});
+
+test('Esc closes a question and lets the model choose', async () => {
+  steps(question, reply('I chose SQLite.'));
+  const terminal = await openTerminal();
+  await terminal.say('go');
+  await terminal.until('Which database should I use?');
+  await terminal.press('esc');
+  await terminal.until('I chose SQLite.');
+  assert.equal(lastResult().answer, null);
+  terminal.close();
+});
+
+test('the checklist is on screen while the work goes on, and is one line afterwards', async () => {
+  let release;
+  const held = new Promise(resolve => (release = resolve));
+  const list = (first, second) => calls(call('update_tasks', {tasks: [{task: 'Read the code', status: first}, {task: 'Fix the total', status: second}]}));
+  steps(list('doing', 'waiting'), list('done', 'doing'), async () => (await held, list('done', 'done')), reply('All fixed.'));
+  const terminal = await openTerminal();
+  await terminal.say('fix it');
+  const screen = await terminal.until(text => /✓ Read the code/.test(text) && /Fix the total/.test(text), 'the checklist');
+  assert.equal(screen.match(/Read the code/g).length, 1, screen);
+  release();
+  const after = await terminal.until('All fixed.');
+  assert.doesNotMatch(after, /Read the code/);
+  assert.match(after, /Tasks\s+2 of 2 done/);
+  terminal.close();
+});
+
+test('a page card names the site, and yes for the session covers that site only', async () => {
+  const page = url => calls(call('read_page', {url}));
+  steps(page('http://127.0.0.1:1/a'), page('http://127.0.0.1:1/b'), page('http://127.0.0.1:2/c'), reply('Nothing answered.'));
+  const terminal = await openTerminal();
+  await terminal.say('look at my server');
+  const card = await terminal.until('Open this web page?');
+  assert.match(card, /http:\/\/127\.0\.0\.1:1\/a/);
+  assert.match(card, /other pages on 127\.0\.0\.1:1/);
+  await terminal.press('a');
+  await terminal.until('http://127.0.0.1:2/c');
+  await terminal.press('n');
+  await terminal.until('Nothing answered.');
+  terminal.close();
+});
+
+test('commands in the background are counted, listed, stopped, and announced when they end', async () => {
+  const node = code => `node -e "${code}"`;
+  steps(
+    calls(call('run_command', {command: node('setInterval(() => {}, 1000)'), background: true})),
+    calls(call('run_command', {command: node('setTimeout(() => process.exit(4), 4000)'), background: true})),
+    reply('Both started.')
+  );
+  const terminal = await openTerminal();
+  await terminal.say('start them');
+  await terminal.until('Run this command in the background?');
+  await terminal.press('y');
+  await terminal.until(text => /setTimeout/.test(text) && /in the background\?/.test(text), 'the second card');
+  await terminal.press('y');
+  await terminal.until('Both started.');
+  await terminal.until('2 running');
+  await terminal.until(/ended with exit code 4/);
+  await terminal.until('1 running');
+  await terminal.say('/running');
+  const listed = await terminal.until(/\d+\. node -e "setInterval/);
+  const id = listed.match(/(\d+)\. node -e "setInterval/)[1];
+  await terminal.say(`/running stop ${id}`);
+  await terminal.until(/Stopped/);
+  await terminal.until(text => !/\d running/.test(text), 'no command running');
+  await terminal.say('what happened?');
+  await terminal.until('what happened?');
+  await terminal.until(() => /exit code 4/.test(JSON.stringify(model.bodies.at(-1).messages.at(-1))));
+  terminal.close();
+});
+
+test('/resume alone opens a list to choose from', async () => {
+  const older = saved({title: 'Older chat', items: [{id: '1', input: 'Older question', reply: 'Older answer', events: []}]});
+  saved({title: 'Newer chat', items: [{id: '1', input: 'Newer question', reply: 'Newer answer', events: []}]});
+  const terminal = await openTerminal();
+  await terminal.say('/resume');
+  await terminal.until(/Newer chat[\s\S]*Older chat/);
+  await terminal.press('down', 'enter');
+  await terminal.until('Older answer');
+  assert.equal(terminal.chat.number, older);
+  terminal.close();
 });

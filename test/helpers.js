@@ -4,6 +4,9 @@ import http from 'node:http';
 import {Readable, Writable} from 'node:stream';
 import {stripVTControlCharacters} from 'node:util';
 
+// The same symbols on every machine, whatever its own terminal can show.
+Object.assign(process.env, {TERM: 'xterm-256color', LC_ALL: 'C.UTF-8', JOEBOT_ASCII: '', NO_COLOR: ''});
+
 export const reply = content => ({choices: [{message: {content}}]});
 export const call = (name, args, id = `call_${Math.random().toString(36).slice(2)}`) => ({id, type: 'function', function: {name, arguments: JSON.stringify(args)}});
 export const calls = (...list) => ({choices: [{message: {content: null, tool_calls: list}}]});

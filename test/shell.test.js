@@ -1,6 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {runCommand, childEnv} from '../server/tools/shell.js';
+import fs from 'node:fs';
+import path from 'node:path';
+import {spawnSync} from 'node:child_process';
+import {pathToFileURL} from 'node:url';
+import {checkCommand, childEnv, listCommands, onCommandEnd, runCommand} from '../server/tools/shell.js';
 
 // These run POSIX sh commands and paths; Windows uses cmd.exe.
 const posixOnly = {skip: process.platform === 'win32' && 'needs a POSIX shell'};
@@ -67,15 +71,88 @@ test('a command that waits for input gets end of file instead of hanging', async
   assert.match(result.stdout, /ended/);
 });
 
-test('a timeout ends the whole command quickly and names the setting', posixOnly, async () => {
-  process.env.JOEBOT_COMMAND_TIMEOUT_MS = '400';
+const alive = pid => {
+  try {
+    process.kill(pid, 0);
+    // A container can keep the entry of an ended program, in state Z.
+    return process.platform !== 'linux' || fs.readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1][0] !== 'Z';
+  } catch {
+    return false;
+  }
+};
+const node = script => `node -e "${script}"`;
+
+test('a command that outlasts the limit carries on in the background, and its end can be waited for', async () => {
+  process.env.JOEBOT_COMMAND_TIMEOUT_MS = '1500';
   try {
     const started = Date.now();
-    await assert.rejects(runCommand('sleep 25; echo done'), /JOEBOT_COMMAND_TIMEOUT_MS/);
-    assert.ok(Date.now() - started < 5000, `took ${Date.now() - started}ms`);
+    const first = await runCommand(node("console.log('begun'); setTimeout(() => { console.log('finished'); process.exit(3) }, 3500)"));
+    assert.ok(Date.now() - started < 3400, `took ${Date.now() - started}ms`);
+    assert.equal(first.running, true);
+    assert.match(first.stdout, /begun/);
+    assert.match(first.note, new RegExp(`check_command with id ${first.id}`));
+    assert.deepEqual(listCommands().map(({id, running}) => ({id, running})), [{id: first.id, running: true}]);
+    const end = await checkCommand({id: first.id, wait_seconds: 20});
+    assert.equal(end.running, false);
+    assert.equal(end.exitCode, 3);
+    assert.equal(end.success, false);
+    assert.equal(end.stdout.trim(), 'finished', 'only what is new');
+    assert.deepEqual(listCommands(), []);
+    await assert.rejects(checkCommand({id: first.id}), /No command/);
   } finally {
     delete process.env.JOEBOT_COMMAND_TIMEOUT_MS;
   }
+});
+
+test('a server started in the background answers at once and stops when told', async () => {
+  const started = Date.now();
+  const server = await runCommand(node("console.log(process.pid); setInterval(() => {}, 1000)"), {background: true});
+  assert.ok(Date.now() - started < 8000);
+  assert.equal(server.running, true);
+  const pid = Number(server.stdout.trim());
+  assert.ok(alive(pid));
+  assert.deepEqual(await checkCommand({id: server.id}).then(({running, stdout}) => ({running, stdout})), {running: true, stdout: ''});
+  const stopped = await checkCommand({id: server.id, stop: true});
+  assert.equal(stopped.running, false);
+  assert.ok(!alive(pid), 'the server is gone');
+});
+
+test('a background command that fails at once says so instead of looking alive', async () => {
+  const result = await runCommand(node("console.error('port taken'); process.exit(1)"), {background: true});
+  assert.equal(result.running, undefined);
+  assert.equal(result.exitCode, 1);
+  assert.match(result.stderr, /port taken/);
+  assert.deepEqual(listCommands(), []);
+});
+
+test('waiting for a command ends when the user stops the reply, and the command lives on', async () => {
+  const {id} = await runCommand(node('setInterval(() => {}, 1000)'), {background: true});
+  const controller = new AbortController();
+  setTimeout(() => controller.abort(), 200);
+  const started = Date.now();
+  await assert.rejects(checkCommand({id, wait_seconds: 60}, {signal: controller.signal}), /stopped by the user/i);
+  assert.ok(Date.now() - started < 3000);
+  assert.equal(listCommands()[0].running, true);
+  await checkCommand({id, stop: true});
+});
+
+test('the end of a background command is announced once', async () => {
+  const ended = [];
+  const forget = onCommandEnd(command => ended.push(command));
+  const {id} = await runCommand(node('setTimeout(() => {}, 4000)'), {background: true});
+  await checkCommand({id, wait_seconds: 20});
+  forget();
+  assert.deepEqual(ended.map(command => [command.id, command.exitCode]), [[id, 0]]);
+});
+
+test('no command outlives JOEBOT', async () => {
+  const shell = pathToFileURL(path.resolve('server/tools/shell.js')).href;
+  const code = `const {runCommand} = await import(${JSON.stringify(shell)}); console.log((await runCommand(${JSON.stringify(node('console.log(process.pid); setInterval(() => {}, 1000)'))}, {background: true})).stdout); process.exit(0)`;
+  const result = spawnSync(process.execPath, ['--input-type=module', '-e', code], {encoding: 'utf8'});
+  const pid = Number(result.stdout.trim());
+  assert.ok(pid > 0, result.stderr);
+  await new Promise(resolve => setTimeout(resolve, 500));
+  assert.ok(!alive(pid), `${pid} is still running`);
 });
 
 test('stopping a command kills what it started, and a detached child cannot hang it', posixOnly, async () => {
@@ -89,7 +166,7 @@ test('stopping a command kills what it started, and a detached child cannot hang
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'joebot_pid_'));
   const file = path.join(dir, 'pid');
   try {
-    await assert.rejects(runCommand(`sleep 25 & echo $! > ${file}; wait`, controller.signal), /stopped by the user/);
+    await assert.rejects(runCommand(`sleep 25 & echo $! > ${file}; wait`, {signal: controller.signal}), /stopped by the user/);
     assert.ok(Date.now() - started < 5000, `took ${Date.now() - started}ms`);
     pid = Number(fs.readFileSync(file, 'utf8'));
     await new Promise(resolve => setTimeout(resolve, 200));

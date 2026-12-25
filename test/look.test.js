@@ -29,8 +29,8 @@ test('a long model id loses its suffix and vendor before its name is cut', () =>
 
 test('hints are shown whole or not at all', () => {
   for (const width of [39, 45, 59, 99]) {
-    for (const approval of [true, false]) {
-      const hint = hintFor(width, approval);
+    for (const kind of ['chat', 'approval', 'question']) {
+      const hint = hintFor(width, kind);
       assert.ok(hint && hint.length <= width);
     }
   }

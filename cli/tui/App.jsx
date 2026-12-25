@@ -4,6 +4,7 @@ import {listSkills} from '../../server/ai/skills.js';
 import {ago, listSessions, loadSession, sameFolder, saveSession, sessionLine, shortPath} from '../sessions.js';
 import {sessionKey, decisionsFor} from '../approvals.js';
 import {addEvent, compactItem} from '../transcript.js';
+import {checkCommand, listCommands, onCommandEnd} from '../../server/tools/shell.js';
 import endpoint from '../../server/config/endpoint.js';
 import fs from 'fs';
 import {g} from './glyphs.js';
@@ -21,6 +22,7 @@ import {
   Note,
   Live,
   ApprovalCard,
+  QuestionCard,
   CommandMenu,
   PromptBox,
   Footer
@@ -64,6 +66,8 @@ function App({saved, chat}) {
   const quitArmed = useRef(0);
   const [stream, setStream] = useState('');
   const [approval, setApproval] = useState(null);
+  const [question, setQuestion] = useState(null);
+  const [running, setRunning] = useState(0);
   const [choice, setChoice] = useState(0);
   const [showDetail, setShowDetail] = useState(false);
 
@@ -72,6 +76,9 @@ function App({saved, chat}) {
   // before React re-renders. choiceRef mirrors choice for the same reason.
   const approvalRef = useRef(null);
   const choiceRef = useRef(0);
+  // The open question, with resolve to answer it. Kept in a ref for the same
+  // reason as the approval.
+  const questionRef = useRef(null);
   const bufRef = useRef('');
   const events = useRef([]);
   const session = useRef(new Set());
@@ -99,6 +106,77 @@ function App({saved, chat}) {
     setItems(previous => [...previous, {id, input: label, reply}]);
   }
 
+  const countRunning = () => setRunning(listCommands().filter(command => command.running).length);
+
+  // A command in the background can end at any moment. The person sees it, and
+  // the model hears of it with the next message.
+  useEffect(
+    () =>
+      onCommandEnd(({id, command, exitCode, told}) => {
+        countRunning();
+        if (told) {
+          return;
+        }
+        const name = command.replace(/\s+/g, ' ').slice(0, 80);
+        setItems(previous => [...previous, {id: `ended_${id}`, note: `Command ${id} ended with exit code ${exitCode}: ${name}`}]);
+        agentRef.current?.note(`Command ${id} in the background (${name}) ended with exit code ${exitCode}. check_command shows what it printed.`);
+      }),
+    []
+  );
+
+  // Shows a question and returns the answer, or null when it is closed.
+  function ask(request) {
+    return new Promise(resolve => {
+      questionRef.current = {...request, resolve};
+      choiceRef.current = 0;
+      setChoice(0);
+      setQuestion(request);
+    });
+  }
+
+  function answerQuestion(answer) {
+    const open = questionRef.current;
+    questionRef.current = null;
+    setQuestion(null);
+    setEditor({text: '', cursor: 0});
+    open?.resolve(answer);
+  }
+
+  // The prompt stays open for an answer of your own, so once something is
+  // typed there, every key but Esc belongs to it. Returns true for a key that
+  // was meant for the question.
+  function handleQuestionKey(ch, key) {
+    const {options, numbered = true} = questionRef.current;
+    const typed = Boolean(editor.text);
+    const move = step => {
+      choiceRef.current = (choiceRef.current + step + options.length) % options.length;
+      setChoice(choiceRef.current);
+    };
+    if (key.ctrl && ch === 'c') {
+      answerQuestion(null);
+      interrupt();
+    } else if (key.escape) {
+      if (typed) {
+        setEditor({text: '', cursor: 0});
+      } else {
+        answerQuestion(null);
+      }
+    } else if (typed || !options.length) {
+      return false;
+    } else if (key.upArrow) {
+      move(-1);
+    } else if (key.downArrow || key.tab) {
+      move(1);
+    } else if (key.return) {
+      answerQuestion(options[choiceRef.current]);
+    } else if (numbered && /^[1-9]$/.test(ch) && options[ch - 1]) {
+      answerQuestion(options[ch - 1]);
+    } else {
+      return false;
+    }
+    return true;
+  }
+
   useEffect(() => {
     let mounted = true;
 
@@ -122,6 +200,7 @@ function App({saved, chat}) {
 
             list = addEvent(list, event);
             events.current = list;
+            countRunning();
             setLive(previous => (previous ? {...previous, events: list} : previous));
           },
 
@@ -132,6 +211,8 @@ function App({saved, chat}) {
           onReset() {
             bufRef.current = '';
           },
+
+          askUser: ask,
 
           async approveTool(request) {
             const key = sessionKey(request);
@@ -331,6 +412,9 @@ function App({saved, chat}) {
   useInput((ch, key) => {
       if (approvalRef.current) {
         handleApprovalKey(ch, key);
+        return;
+      }
+      if (questionRef.current && handleQuestionKey(ch, key)) {
         return;
       }
 
@@ -552,9 +636,45 @@ function App({saved, chat}) {
         return;
       }
 
+      case '/running': {
+        const [, stop] = arg.match(/^stop\s+(\d+)$/i) || [];
+        if (stop) {
+          try {
+            await checkCommand({id: stop, stop: true});
+            countRunning();
+            agentRef.current?.note(`The user stopped command ${stop} in the background.`);
+            say(command, `Stopped command ${stop}.`);
+          } catch (error) {
+            say(command, error.message);
+          }
+          return;
+        }
+        const list = listCommands();
+        say(
+          command,
+          list.length
+            ? `${list.map(item => `${item.id}. ${item.command} (${item.running ? `${item.seconds}s` : 'ended'})`).join('\n')}\n\nEnd one with /running stop and its number. All of them end when you quit.`
+            : 'No command is running in the background.'
+        );
+        return;
+      }
+
       case '/resume': {
+        if (!arg) {
+          const list = listSessions(8);
+          if (!list.length) {
+            say(command, 'No saved chats yet. Each chat saves after every reply.');
+            return;
+          }
+          const lines = list.map(sessionLine);
+          const answer = await ask({question: 'Which chat?', options: lines, numbered: false, own: 'Or type a chat number'});
+          if (!answer) {
+            return;
+          }
+          arg = String(list[lines.indexOf(answer)]?.number ?? answer);
+        }
         if (!/^\d+$/.test(arg)) {
-          say(command, 'Type the number of a chat after it, like /resume 10012. /chats lists them.');
+          say(command, `${arg} is not a chat number. /chats lists them.`);
           return;
         }
         if (!agentRef.current) {
@@ -674,7 +794,7 @@ function App({saved, chat}) {
           const registry = module.tools || {};
           const rows = Object.entries(registry).map(
             ([name, tool]) =>
-              `${name.padEnd(16)} ${tool.requiresApproval ? 'asks first' : 'runs without asking'}`
+              `${name.padEnd(16)} ${tool.asks || (tool.requiresApproval ? 'asks first' : 'runs without asking')}`
           );
           let reply = rows.length ? rows.join('\n') : 'No tools are available.';
           if (command === '/permissions') {
@@ -730,6 +850,10 @@ function App({saved, chat}) {
   async function submit(raw = editor.text) {
     let text = raw.trim();
 
+    if (text && questionRef.current) {
+      answerQuestion(text);
+      return;
+    }
     if (!text || busyRef.current) {
       return;
     }
@@ -808,7 +932,8 @@ function App({saved, chat}) {
   const status = [
     meta.model ? (layout.compact ? meta.model.split('/').pop() : meta.model) : endpoint.name,
     tokens ? `${formatTokens(tokens)} ctx` : null,
-    planning ? (layout.compact ? 'plan' : 'plan mode') : null
+    planning ? (layout.compact ? 'plan' : 'plan mode') : null,
+    running ? `${running} running` : null
   ]
     .filter(Boolean)
     .join(layout.compact ? ' ' : ` ${g.sep} `);
@@ -824,11 +949,13 @@ function App({saved, chat}) {
           )}
         </Static>
 
-        {live ? <Live item={live} paused={Boolean(approval)} text={stream} /> : null}
+        {live ? <Live item={live} paused={Boolean(approval || question)} text={stream} /> : null}
 
         {approval ? (
           <ApprovalCard approval={approval} decisions={decisions} choice={choice} showDetail={showDetail} />
         ) : null}
+
+        {question ? <QuestionCard {...question} choice={choice} /> : null}
 
         <PromptBox
           status={status}
@@ -836,13 +963,21 @@ function App({saved, chat}) {
           cursor={editor.cursor}
           active={!approval}
           tight={busy || Boolean(approval)}
-          placeholder={approval ? 'Answer the question above first' : busy ? 'Working. Type ahead, or press Esc to stop' : 'Message JOEBOT'}
+          placeholder={
+            approval
+              ? 'Answer the question above first'
+              : question
+                ? question.own || 'Or type your own answer'
+                : busy
+                  ? 'Working. Type ahead, or press Esc to stop'
+                  : 'Message JOEBOT'
+          }
         />
 
         {matches.length && !approval && !notice ? (
           <CommandMenu matches={matches} selected={selected} />
         ) : (
-          <Footer approval={Boolean(approval)} notice={notice} />
+          <Footer kind={approval ? 'approval' : question ? 'question' : 'chat'} notice={notice} />
         )}
       </Box>
     </LayoutContext.Provider>

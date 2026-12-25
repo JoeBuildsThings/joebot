@@ -2,6 +2,14 @@
 // user picks "yes, for this session". Keys are deliberately narrow.
 const CHAINING = /[;&|`<>\n]|\$\(/;
 
+function siteOf(url) {
+  try {
+    return new URL(url).host;
+  } catch {
+    return null;
+  }
+}
+
 export function sessionKey(request) {
   const tool = request?.tool;
   const args = request?.arguments || {};
@@ -17,6 +25,12 @@ export function sessionKey(request) {
     return `run_command:${command}`;
   }
 
+  // Documentation is many pages, so a yes covers the site, and only that one.
+  if (tool === 'read_page') {
+    const site = siteOf(args.url);
+    return site && `read_page:${site}`;
+  }
+
   // Each write carries different content, and approving one says nothing
   // about the next, so these always show the card.
   if (['write_file', 'edit_file', 'save_skill', 'remember'].includes(tool)) {
@@ -28,4 +42,10 @@ export function sessionKey(request) {
 
 export function decisionsFor(key) {
   return key ? ['once', 'session', 'deny'] : ['once', 'deny'];
+}
+
+// What the choices on a card say. A yes for the session names what it covers.
+export function labelsFor({tool, arguments: args = {}}) {
+  const covered = tool === 'run_command' ? 'this exact command' : tool === 'read_page' ? `other pages on ${siteOf(args.url)}` : 'this tool';
+  return {once: 'Yes, this time', session: `Yes, and ${covered} for the rest of this session`, deny: 'No'};
 }

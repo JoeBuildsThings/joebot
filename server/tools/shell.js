@@ -11,6 +11,10 @@ const DEFAULT_TIMEOUT_MS = 30000;
 // this long to arrive, so a background child holding the pipe cannot hang us.
 const DRAIN_MS = 1000;
 const KILL_AFTER_MS = 1000;
+// A command started in the background is watched this long first, because one
+// that cannot start usually says so at once.
+const FIRST_LOOK_MS = 2500;
+const MAX_WAIT_S = 120;
 
 function timeoutMs() {
   const value = Number(process.env.JOEBOT_COMMAND_TIMEOUT_MS);
@@ -174,119 +178,189 @@ function killTree(child, signal) {
   }
 }
 
-export function runCommand(command, signal) {
-  return new Promise((resolve, reject) => {
-    if (typeof command !== 'string' || !command.trim()) {
-      reject(new Error('No command was given.'));
-      return;
+function checkAllowed(command) {
+  if (typeof command !== 'string' || !command.trim()) {
+    throw new Error('No command was given.');
+  }
+  if (projectRootProblem) {
+    throw new Error(projectRootProblem);
+  }
+  if (isBlocked(command)) {
+    throw new Error('That command is blocked because it can damage the system or expose secrets.');
+  }
+  if (touchesOutsideProject(command)) {
+    throw new Error('That command points at a path outside the project folder, so it did not run. Confirm with the user before working outside the project.');
+  }
+}
+
+// Starts a command and collects what it prints. result is set and ended
+// resolves once it is over.
+function start(command) {
+  const child = spawn(
+    isWindows ? 'cmd.exe' : 'sh',
+    isWindows ? ['/d', '/s', '/c', '"' + command + '"'] : ['-c', command],
+    {
+      cwd: projectRoot,
+      env: childEnv(),
+      // No input: a command that asks a question gets end of file at once
+      // instead of waiting for an answer nobody can type.
+      stdio: ['ignore', 'pipe', 'pipe'],
+      // Its own process group, so killTree can reach its children.
+      detached: !isWindows,
+      windowsHide: true,
+      windowsVerbatimArguments: isWindows
     }
+  );
+  running.add(child);
 
-    if (projectRootProblem) {
-      reject(new Error(projectRootProblem));
-      return;
-    }
-
-    if (isBlocked(command)) {
-      reject(new Error('That command is blocked because it can damage the system or expose secrets.'));
-      return;
-    }
-
-    if (touchesOutsideProject(command)) {
-      reject(
-        new Error(
-          'That command points at a path outside the project folder, so it did not run. Confirm with the user before working outside the project.'
-        )
-      );
-      return;
-    }
-
-    if (signal?.aborted) {
-      reject(new Error('Command stopped by the user.'));
-      return;
-    }
-
-    const limit = timeoutMs();
-    const child = spawn(
-      isWindows ? 'cmd.exe' : 'sh',
-      isWindows ? ['/d', '/s', '/c', '"' + command + '"'] : ['-c', command],
-      {
-        cwd: projectRoot,
-        env: childEnv(),
-        // No input: a command that asks a question gets end of file at once
-        // instead of waiting for an answer nobody can type.
-        stdio: ['ignore', 'pipe', 'pipe'],
-        // Its own process group, so killTree can reach its children.
-        detached: !isWindows,
-        windowsHide: true,
-        windowsVerbatimArguments: isWindows
-      }
-    );
-    running.add(child);
-
-    const stdout = collector(MAX_OUTPUT_CHARS);
-    const stderr = collector(MAX_OUTPUT_CHARS);
-    child.stdout.setEncoding('utf8').on('data', chunk => stdout.add(chunk));
-    child.stderr.setEncoding('utf8').on('data', chunk => stderr.add(chunk));
-
-    let settled = false;
+  const job = {command, child, started: Date.now(), stdout: collector(MAX_OUTPUT_CHARS), stderr: collector(MAX_OUTPUT_CHARS), result: null};
+  child.stdout.setEncoding('utf8').on('data', chunk => job.stdout.add(chunk));
+  child.stderr.setEncoding('utf8').on('data', chunk => job.stderr.add(chunk));
+  job.ended = new Promise(resolve => {
     let drain = null;
-
-    const settle = finish => {
-      if (settled) {
-        return;
-      }
-      settled = true;
-      clearTimeout(timer);
+    const finish = result => {
       clearTimeout(drain);
-      signal?.removeEventListener('abort', onAbort);
-      child.stdout.destroy();
-      child.stderr.destroy();
-      finish();
-    };
-
-    const stop = message => {
-      killTree(child, 'SIGTERM');
-      if (!isWindows) {
-        setTimeout(() => killTree(child, 'SIGKILL'), KILL_AFTER_MS).unref();
+      if (!job.result) {
+        job.result = result;
+        child.stdout.destroy();
+        child.stderr.destroy();
+        resolve();
       }
-      settle(() => reject(new Error(message)));
     };
-
-    const onAbort = () => stop('Command stopped by the user.');
-    signal?.addEventListener('abort', onAbort, {once: true});
-
-    const timer = setTimeout(
-      () =>
-        stop(
-          `The command was stopped after ${Math.round(limit / 100) / 10} seconds without finishing. Set JOEBOT_COMMAND_TIMEOUT_MS in .env to allow longer.`
-        ),
-      limit
-    );
-
     const report = (code, killedBy) =>
-      settle(() => {
-        const output = {
-          stdout: stdout.text(),
-          stderr: stderr.text(),
-          truncated: stdout.truncated || stderr.truncated
-        };
-        if (killedBy) {
-          // The code a shell would report for a command ended by a signal.
-          const exitCode = 128 + (os.constants.signals[killedBy] || 0);
-          resolve({...output, exitCode, signal: killedBy, success: false});
-          return;
-        }
-        resolve({...output, exitCode: code, success: code === 0});
-      });
-
+      // For a signal, the code a shell would report.
+      finish(killedBy ? {exitCode: 128 + (os.constants.signals[killedBy] || 0), signal: killedBy, success: false} : {exitCode: code, success: code === 0});
     child.on('error', error => {
       running.delete(child);
-      settle(() => reject(new Error(`The command could not start: ${error.message}`)));
+      finish({problem: `The command could not start: ${error.message}`});
     });
     child.on('exit', (code, killedBy) => {
       running.delete(child);
-      drain = settled ? null : setTimeout(() => report(code, killedBy), DRAIN_MS);
+      drain = setTimeout(() => report(code, killedBy), DRAIN_MS);
     });
     child.on('close', report);
   });
+  return job;
+}
+
+function end(job) {
+  job.stopped = true;
+  killTree(job.child, 'SIGTERM');
+  if (!isWindows) {
+    setTimeout(() => killTree(job.child, 'SIGKILL'), KILL_AFTER_MS).unref();
+  }
+}
+
+// What a command printed since the last look.
+function takeOutput(job) {
+  const output = {stdout: job.stdout.text(), stderr: job.stderr.text(), truncated: job.stdout.truncated || job.stderr.truncated};
+  job.stdout = collector(MAX_OUTPUT_CHARS);
+  job.stderr = collector(MAX_OUTPUT_CHARS);
+  return output;
+}
+
+// Waits for the command to end, but no longer than ms. Throws when the user
+// stops the reply.
+async function waitFor(job, ms, signal) {
+  if (signal?.aborted) {
+    throw new Error('Command stopped by the user.');
+  }
+  let timer;
+  let stop;
+  try {
+    await Promise.race([
+      job.ended,
+      new Promise(resolve => (timer = setTimeout(resolve, ms))),
+      new Promise((resolve, reject) => {
+        stop = () => reject(new Error('Command stopped by the user.'));
+        signal?.addEventListener('abort', stop, {once: true});
+      })
+    ]);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', stop);
+  }
+}
+
+// Commands that carry on while the chat does, by the id the model uses. They
+// end with JOEBOT, like every command.
+const background = new Map();
+const endWatchers = new Set();
+let lastId = 0;
+
+function moveToBackground(job) {
+  job.id = ++lastId;
+  background.set(job.id, job);
+  job.ended.then(() => {
+    // told is true when someone was waiting for this end, or caused it.
+    const told = Boolean(job.stopped || job.waiting);
+    for (const watcher of endWatchers) {
+      watcher({id: job.id, command: job.command, told, ...job.result});
+    }
+  });
+  return job.id;
+}
+
+// Calls watcher when a background command ends. Returns how to stop that.
+export function onCommandEnd(watcher) {
+  endWatchers.add(watcher);
+  return () => endWatchers.delete(watcher);
+}
+
+export function listCommands() {
+  return [...background.values()].map(({id, command, started, result}) => ({id, command, seconds: Math.round((Date.now() - started) / 1000), running: !result}));
+}
+
+// Runs a command and returns how it went. One that takes longer than the
+// limit is not cut off: it moves to the background, where checkCommand finds
+// it. With background true it goes there after a first look.
+export async function runCommand(command, {signal, background: apart = false} = {}) {
+  checkAllowed(command);
+  if (signal?.aborted) {
+    throw new Error('Command stopped by the user.');
+  }
+  const limit = apart ? FIRST_LOOK_MS : timeoutMs();
+  const job = start(command);
+  try {
+    await waitFor(job, limit, signal);
+  } catch (error) {
+    end(job);
+    throw error;
+  }
+  if (job.result?.problem) {
+    throw new Error(job.result.problem);
+  }
+  if (job.result) {
+    return {...takeOutput(job), ...job.result};
+  }
+  const id = moveToBackground(job);
+  const note = apart
+    ? `Running in the background. Call check_command with id ${id} to see what it prints next, or with stop true to end it.`
+    : `Still running after ${Math.round(limit / 100) / 10} seconds, so it carries on in the background. Call check_command with id ${id} and wait_seconds to see how it ends.`;
+  return {id, running: true, ...takeOutput(job), note};
+}
+
+export async function checkCommand({id, wait_seconds: wait = 0, stop = false}, {signal} = {}) {
+  const job = background.get(Number(id));
+  if (!job) {
+    const ids = [...background.keys()];
+    throw new Error(ids.length ? `No command has the id ${id}. In the background now: ${ids.join(', ')}.` : 'No command is in the background now.');
+  }
+  if (stop === true && !job.result) {
+    end(job);
+    await waitFor(job, KILL_AFTER_MS + 2 * DRAIN_MS);
+  } else if (!job.result) {
+    job.waiting = true;
+    try {
+      await waitFor(job, Math.min(MAX_WAIT_S, Math.max(0, Number(wait) || 0)) * 1000, signal);
+    } finally {
+      job.waiting = false;
+    }
+  }
+  const {command, result} = job;
+  if (result) {
+    // Its end has been told now, so it leaves the list.
+    background.delete(job.id);
+  }
+  return {id: job.id, command, running: !result, ...takeOutput(job), ...result};
 }

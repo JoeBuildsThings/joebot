@@ -48,9 +48,26 @@ export function toolParts(tool, args) {
       return ['Remember', a.fact];
     case 'forget':
       return ['Forget', a.fact];
+    case 'read_page':
+      return ['Open', String(a.url || '').replace(/^https?:\/\//, '')];
+    case 'check_command':
+      return [a.stop === true ? 'Stop' : 'Check', `command ${a.id ?? ''}`.trim()];
+    case 'explore':
+      return ['Explore', a.task];
+    case 'ask_user':
+      return ['Ask', a.question];
+    case 'update_tasks':
+      return ['Tasks', ''];
     default:
       return [String(tool || 'Tool'), ''];
   }
+}
+
+// The thing a step acts on. Sometimes only its result says: a search can use
+// the user's words instead of the model's, and a command is known by its id.
+export function targetOf(event) {
+  const {query, command} = (event.tool === 'web_search' || event.tool === 'check_command') && event.result ? event.result : {};
+  return event.target ?? query ?? command ?? toolParts(event.tool, event.arguments)[1];
 }
 
 export function toolLabel(tool, args, max = 50) {
@@ -120,7 +137,24 @@ function summarize(event) {
         return 'Written';
       }
       return !result.bytesWritten && result.status ? 'No change needed' : changeCounts(result.linesAdded, result.linesRemoved);
+    case 'read_page': {
+      if (result.moved_to) {
+        return `Moved to ${new URL(result.moved_to).host}`;
+      }
+      const part = /^1 of 1$/.test(result.part) ? '' : `part ${result.part}`;
+      return [clip(result.title, 48), part].filter(Boolean).join(', ').replace(/^./, c => c.toUpperCase()) || 'Read';
+    }
+    case 'explore':
+      return `Reported back after ${count(result.lookups, 'lookup')}`;
+    case 'ask_user':
+      return result.answer ? clip(visible(result.answer), 70) : 'Closed without an answer';
+    case 'update_tasks':
+      return `${result.done} of ${result.done + result.left} done`;
+    case 'check_command':
     case 'run_command': {
+      if (result.running) {
+        return event.tool === 'run_command' ? 'Running in the background' : 'Still running';
+      }
       const code = result.exitCode ?? result.code ?? result.status;
       // A failure's reason is usually on stderr; prefer the line naming it.
       const errors = code ? String(result.stderr || '').split('\n').map(l => l.trim()).filter(Boolean) : [];
@@ -181,6 +215,8 @@ export function approvalLines(tool, args, showAll) {
   } else if (tool === 'remember') {
     // Saved as one line, so shown as one.
     lines = [visible(String(args.fact ?? '').replace(/\s+/g, ' ').trim())];
+  } else if (tool === 'read_page') {
+    lines = [visible(args.url)];
   } else {
     lines = visible(JSON.stringify(args, null, 1)).split('\n');
   }
@@ -198,7 +234,9 @@ export function approvalTitle(tool, args, change) {
   }
   switch (tool) {
     case 'run_command':
-      return ['Run this command?', ''];
+      return [args.background === true ? 'Run this command in the background?' : 'Run this command?', ''];
+    case 'read_page':
+      return ['Open this web page?', ''];
     case 'write_file':
       return ['Write this file?', `${visible(args.path)} ${g.sep} ${count(String(args.content || '').replace(/\n$/, '').split('\n').length, 'line')}`];
     case 'save_skill':

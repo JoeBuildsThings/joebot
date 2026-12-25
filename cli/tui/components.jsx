@@ -3,7 +3,9 @@ import {Box, Text} from 'ink';
 import fs from 'fs';
 import {g, wordmark} from './glyphs.js';
 import {editorRows} from './editor.js';
-import {approvalLines, approvalTitle, argsOf, clip, count, detailOfEvent, toolParts, visible} from '../describe.js';
+import {approvalLines, approvalTitle, argsOf, clip, count, detailOfEvent, targetOf, toolParts, visible} from '../describe.js';
+import {labelsFor} from '../approvals.js';
+import {readTasks} from '../../server/ai/context.js';
 import {shortPath} from '../sessions.js';
 import models from '../../server/config/models.js';
 
@@ -50,8 +52,9 @@ export const COMMANDS = [
   ['/review', 'Look for bugs in uncommitted changes'],
   ['/usage', 'Show free requests left today'],
   ['/status', 'Show model and context size'],
+  ['/running', 'Commands in the background: /running stop 1'],
   ['/chats', 'List recent chats and their numbers'],
-  ['/resume', 'Reopen a chat: /resume 10012'],
+  ['/resume', 'Reopen a chat: /resume, or /resume 10012'],
   ['/new', 'Start a new chat'],
   ['/tools', 'List tools and approvals'],
   ['/permissions', 'List session approvals'],
@@ -78,12 +81,6 @@ export const KEYS = [
   ['y, a, n', 'Approve once, for the session, or deny'],
   ['d', 'Show the full command or file']
 ];
-
-export const APPROVAL_LABELS = {
-  once: 'Yes, this time',
-  session: 'Yes, for the rest of this session',
-  deny: 'No'
-};
 
 const SHORT_LABELS = {once: 'Yes', session: 'Session', deny: 'No'};
 
@@ -234,12 +231,11 @@ const TOOL_WIDTH = 72;
 // verb, the target, and the outcome on the right. When the outcome does not
 // fit beside the target it goes on its own line underneath.
 export function toolRow(event, width) {
-  const [verb, asked] = toolParts(event.tool, event.arguments);
-  // A web search may use the user's words instead of the model's.
-  const target = event.tool === 'web_search' ? event.result?.query || asked : asked;
+  const [verb] = toolParts(event.tool, event.arguments);
+  const target = targetOf(event);
   const detail = detailOfEvent(event);
   const failed = detail === 'Denied' || /^(Error|stopped early|exit (?!0\b))/.test(detail);
-  const running = event.phase === 'requested' && detail === 'Running';
+  const running = event.phase === 'requested';
   const room = Math.min(width, TOOL_WIDTH) - 4;
   const name = verb.padEnd(VERB);
   const what = clip(target, Math.max(6, width - 4 - name.length - 1));
@@ -525,10 +521,39 @@ function wrapRows(text, width) {
   return rows;
 }
 
+// The part of the checklist that fits: all of it, or the lines around the one
+// being done, or on a very short screen that one alone.
+export function checklistView(tasks, room) {
+  const doing = Math.max(0, tasks.findIndex(task => task.status !== 'done'));
+  const size = Math.max(1, Math.min(tasks.length, room));
+  const from = Math.min(Math.max(0, doing - Math.floor(size / 3)), tasks.length - size);
+  return {shown: tasks.slice(from, from + size), hidden: tasks.length - size};
+}
+
+const TASK_MARKS = {done: g.ok, doing: g.prompt, waiting: g.run};
+
+function Checklist({tasks, room}) {
+  const {width} = useLayout();
+  const {shown, hidden} = checklistView(tasks, room);
+  return (
+    <Box flexDirection="column" marginY={room > 3 ? 1 : 0}>
+      {shown.map(({task, status}, i) => (
+        <Text key={i} dimColor={status !== 'doing'} color={status === 'doing' ? CYAN : undefined}>
+          {`  ${TASK_MARKS[status]} ${clip(visible(task), width - 5)}`}
+        </Text>
+      ))}
+      {hidden ? <Text dimColor>{`    ${tasks.filter(task => task.status === 'done').length} of ${tasks.length} done`}</Text> : null}
+    </Box>
+  );
+}
+
 export function Live({item, paused, text}) {
   const {width, rows: screen} = useLayout();
-  const avail = Math.max(4, screen - 9);
-  const events = item.events || [];
+  const steps = item.events || [];
+  const tasks = paused ? [] : readTasks(steps.findLast(event => event.tool === 'update_tasks')?.arguments);
+  const taskRoom = Math.max(1, Math.floor((screen - 9) / 3));
+  const events = steps.filter(event => event.tool !== 'update_tasks');
+  const avail = Math.max(4, screen - 9 - (tasks.length ? Math.min(tasks.length, taskRoom) + 2 : 0));
   const showTools = paused || avail < 9 ? 0 : Math.min(events.length, avail >= 20 ? 4 : 2);
   const budget = paused ? 0 : Math.max(0, Math.min(14, avail - 2 - showTools * 2));
   const w = Math.max(10, width - 3);
@@ -551,6 +576,7 @@ export function Live({item, paused, text}) {
       {shown.map((event, i) => (
         <ToolLine key={i} event={event} />
       ))}
+      {tasks.length ? <Checklist tasks={tasks} room={taskRoom} /> : null}
       {tail.map((r, i) => (
         <Text key={i} color={r.code ? CODE_COLOR : undefined}>
           {'  ' + r.row}
@@ -599,7 +625,8 @@ function ApprovalBody({approval, showDetail, room}) {
   const {shown, more} = approvalLines(approval.tool, argsOf(approval), showDetail);
   const command = approval.tool === 'run_command';
   const digits = String(shown.length).length;
-  const numbered = approval.tool !== 'remember';
+  // One line on its own needs no number.
+  const numbered = !['remember', 'read_page'].includes(approval.tool);
   const lead = i => (command ? (i ? '  ' : '$ ') : `${numbered ? `${String(i + 1).padStart(digits)} ` : ''}${g.bar} `);
   const size = lead(0).length;
   return (
@@ -625,6 +652,7 @@ export function ApprovalCard({approval, decisions, choice, showDetail}) {
   const [title, about] = approvalTitle(approval.tool, args, approval.change);
   const short = compact || rows < 22;
   const room = width - 4;
+  const labels = labelsFor({tool: approval.tool, arguments: args});
 
   const options = short ? (
     <Text>
@@ -638,7 +666,7 @@ export function ApprovalCard({approval, decisions, choice, showDetail}) {
     <Box flexDirection="column">
       {decisions.map((decision, i) => (
         <Text key={decision} color={i === choice ? CYAN : undefined} bold={i === choice}>
-          {`${i === choice ? g.prompt : ' '} ${i + 1}  ${APPROVAL_LABELS[decision]}`}
+          {`${i === choice ? g.prompt : ' '} ${i + 1}  ${clip(labels[decision], room - 5)}`}
         </Text>
       ))}
     </Box>
@@ -656,6 +684,31 @@ export function ApprovalCard({approval, decisions, choice, showDetail}) {
         <ApprovalBody approval={approval} showDetail={showDetail} room={room} />
       )}
       {options}
+    </Box>
+  );
+}
+
+// A question with answers to choose from. The prompt below stays open for an
+// answer of your own. Options are numbered unless what they say is a number.
+export function QuestionCard({question, options, choice, numbered = true}) {
+  const {width} = useLayout();
+  const room = width - 4;
+  const lead = i => `${i === choice ? g.prompt : ' '} ${numbered ? `${i + 1}  ` : ''}`;
+  return (
+    <Box flexDirection="column" borderStyle={g.border} borderColor={ACCENT} paddingX={1} marginBottom={1} width={width}>
+      {wrapRows(visible(question), room).map((row, i) => (
+        <Text key={i} bold>
+          {row || ' '}
+        </Text>
+      ))}
+      {options.length ? <Text> </Text> : null}
+      {options.map((option, i) =>
+        wrapRows(visible(option), room - lead(i).length).map((row, j) => (
+          <Text key={`${i}.${j}`} color={i === choice ? CYAN : undefined} bold={i === choice}>
+            {(j ? ' '.repeat(lead(i).length) : lead(i)) + row}
+          </Text>
+        ))
+      )}
     </Box>
   );
 }
@@ -762,19 +815,21 @@ export function PromptBox({status, ...props}) {
 
 // Hints from fullest to shortest. The first that fits is shown whole, so a
 // hint is never cut off halfway.
-export function hintFor(width, approval) {
-  const join = list => list.join(`  ${g.sep}  `);
-  const sets = approval
-    ? [['enter to choose', 'y yes', 'n no', 'd full view', 'esc to deny'], ['enter choose', 'd full view', 'esc deny'], ['enter choose', 'esc deny']]
-    : [['/ for commands', 'esc to stop', 'ctrl+c twice to quit'], ['/ commands', 'esc stop', '^C twice quits'], ['/ commands', 'esc stop']];
-  return sets.map(join).find(text => text.length <= width) || '';
+const HINTS = {
+  chat: [['/ for commands', 'esc to stop', 'ctrl+c twice to quit'], ['/ commands', 'esc stop', '^C twice quits'], ['/ commands', 'esc stop']],
+  approval: [['enter to choose', 'y yes', 'n no', 'd full view', 'esc to deny'], ['enter choose', 'd full view', 'esc deny'], ['enter choose', 'esc deny']],
+  question: [['up and down, then enter to choose', 'esc to close it'], ['arrows, enter choose', 'esc close'], ['enter choose', 'esc close']]
+};
+
+export function hintFor(width, kind = 'chat') {
+  return HINTS[kind].map(list => list.join(`  ${g.sep}  `)).find(text => text.length <= width) || '';
 }
 
-export function Footer({approval, notice}) {
+export function Footer({kind, notice}) {
   const {width} = useLayout();
   return (
     <Text color={notice ? WARN : undefined} dimColor={!notice}>
-      {notice ? clip(notice, width) : hintFor(width, approval)}
+      {notice ? clip(notice, width) : hintFor(width, kind)}
     </Text>
   );
 }
