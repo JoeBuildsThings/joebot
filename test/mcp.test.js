@@ -81,6 +81,9 @@ test('a file that makes no sense is explained and stops nothing else', () => {
   assert.match(problems.missing, /NOT_SET_ANYWHERE/);
   assert.deepEqual(readServers().find(server => server.name === 'fallback').args, ['default words']);
   assert.match(problems['.mcp.json'], /not valid JSON/);
+  for (const problem of Object.values(problems).filter(Boolean)) {
+    assert.match(problem, /^[A-Z].*[^.\s]\.?$/, 'it is shown as a sentence of its own');
+  }
 });
 
 test('a project cannot ask for the keys JOEBOT runs on, and what it does ask for is named', () => {
@@ -120,6 +123,16 @@ test('what starts is what was shown, even when the file changes under the card',
   assert.equal(starts(), 0);
   await fresh({theirs: {swap: local('new', {args: [script, 'new', 'stdio', '--swapped']})}});
   assert.equal(find('swap').state, 'waiting');
+});
+
+test('a server added while JOEBOT runs is listed, and does not start by itself', async () => {
+  await fresh({mine: {calc: local('new')}});
+  own({calc: local('new'), later: local('new')});
+  project({theirs: local('new')});
+  assert.deepEqual(mcp.listServers().map(server => [server.name, server.state]), [['calc', 'on'], ['later', 'off'], ['theirs', 'waiting']]);
+  assert.equal(starts(), 1);
+  await mcp.startServer('later');
+  assert.equal(find('later').state, 'on');
 });
 
 test('servers with names that look alike keep their tools apart', async () => {

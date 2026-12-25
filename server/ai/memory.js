@@ -89,7 +89,7 @@ function places(start = projectRoot) {
   const project = findProject(start);
   return [
     everywhere,
-    {scope: 'project', title: `Only in ${project}`, file: path.join(personalFolder(), 'projects', projectKey(project), 'memory', 'MEMORY.md')}
+    {scope: 'project', title: `Only in ${project}`, folder: project, file: path.join(personalFolder(), 'projects', projectKey(project), 'memory', 'MEMORY.md')}
   ];
 }
 

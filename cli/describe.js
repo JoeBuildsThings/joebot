@@ -165,7 +165,7 @@ function summarize(event) {
       const outcome = code != null ? `exit ${code}` : result.success === false ? 'stopped early' : 'Done';
       return [outcome, clip(line, 50)]
         .filter(Boolean)
-        .join(` ${g.sep} `);
+        .join(', ');
     }
     case 'use_skill':
       return 'Skill loaded';
@@ -196,6 +196,14 @@ export function detailOfEvent(event) {
     return 'Running';
   }
   return summarize(event);
+}
+
+// How a step stands: running, failed or done.
+export function stateOf(event) {
+  if (/^(Denied$|Error|stopped early|exit (?!0\b))/.test(detailOfEvent(event))) {
+    return 'failed';
+  }
+  return event.phase === 'requested' ? 'running' : 'done';
 }
 
 // Control and text direction characters could make a command look like
@@ -234,7 +242,7 @@ export function approvalTitle(tool, args, change) {
   if (change) {
     return [
       change.created ? 'Create this file?' : tool === 'edit_file' ? 'Make this change?' : 'Replace this file?',
-      `${visible(args.path)} ${g.sep} ${changeCounts(change.added, change.removed).replace('Written', 'no lines changed')}`
+      `${visible(args.path)}, ${changeCounts(change.added, change.removed).replace('Written', 'no lines changed')}`
     ];
   }
   switch (tool) {
@@ -243,7 +251,7 @@ export function approvalTitle(tool, args, change) {
     case 'read_page':
       return ['Open this web page?', ''];
     case 'write_file':
-      return ['Write this file?', `${visible(args.path)} ${g.sep} ${count(String(args.content || '').replace(/\n$/, '').split('\n').length, 'line')}`];
+      return ['Write this file?', `${visible(args.path)}, ${count(String(args.content || '').replace(/\n$/, '').split('\n').length, 'line')}`];
     case 'save_skill':
       return ['Save this skill?', visible(args.name)];
     case 'remember':

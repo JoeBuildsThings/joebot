@@ -1,14 +1,13 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Box, Static, useApp, useInput, usePaste, useStdout, render} from 'ink';
 import {listSkills} from '../../server/ai/skills.js';
-import {ago, listSessions, loadSession, sameFolder, saveSession, sessionLine, shortPath} from '../sessions.js';
+import {ago, listSessions, loadSession, sessionLine, shortPath, worksElsewhere} from '../sessions.js';
 import {sessionKey, decisionsFor} from '../approvals.js';
-import {addEvent, compactItem} from '../transcript.js';
+import {addEvent, replyText, saveChat} from '../transcript.js';
 import {costNote, mcpCommand} from '../mcp.js';
 import {closeServers, listServers, onServerChange, startServers} from '../../server/mcp/index.js';
 import {checkCommand, listCommands, onCommandEnd} from '../../server/tools/shell.js';
 import endpoint from '../../server/config/endpoint.js';
-import fs from 'fs';
 import {g} from './glyphs.js';
 import {cleanPaste, continueLine, insert, lineEnd, lineStart, moveLine} from './editor.js';
 import {platformName, asciiOnly, dumbTerminal, projectRootProblem} from '../../server/platform.js';
@@ -58,6 +57,9 @@ function App({saved, chat}) {
   const [agent, setAgent] = useState(null);
   const [loadError, setLoadError] = useState('');
   const [meta, setMeta] = useState(saved?.meta || NO_MODEL);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const liveRef = useRef(null);
   const metaRef = useRef(meta);
   metaRef.current = meta;
   const [editor, setEditor] = useState({text: '', cursor: 0});
@@ -256,6 +258,7 @@ function App({saved, chat}) {
           },
 
           askUser: ask,
+          onProgress: () => persist({...liveRef.current, events: events.current}),
 
           async approveTool(request) {
             const key = sessionKey(request);
@@ -319,28 +322,14 @@ function App({saved, chat}) {
     };
   }, []);
 
-  function persist(list) {
-    const target = agentRef.current;
-    const real = list.filter(item => item.input);
-    if (!target || !real.length) {
-      return;
-    }
-    const {problem, forked, ...place} = saveSession({
-      ...chat,
-      title: String(real[0].input).replace(/\s+/g, ' ').slice(0, 48),
-      folder: process.cwd(),
-      meta: metaRef.current,
-      messages: target.messages,
-      items: real.map(compactItem)
-    });
+  // live is the message still being worked on.
+  function persist(live = null) {
+    const {problem, forkedFrom} = saveChat(chat, {items: itemsRef.current, live, messages: agentRef.current?.messages, meta: metaRef.current});
     if (problem) {
       flash(`Chat not saved: ${problem}`);
-      return;
+    } else if (forkedFrom) {
+      tell(`Chat ${forkedFrom} is open in another window and changed there, so from here on this one is chat ${chat.number}.`);
     }
-    if (forked) {
-      tell(`Chat ${chat.number} is open in another window and changed there, so from here on this one is chat ${place.number}.`);
-    }
-    Object.assign(chat, place);
   }
 
   // Clears the screen and shows this chat instead, or an empty one.
@@ -362,7 +351,7 @@ function App({saved, chat}) {
   useEffect(() => {
     if (dirty.current) {
       dirty.current = false;
-      persist(items);
+      persist();
     }
   }, [items]);
 
@@ -717,9 +706,7 @@ function App({saved, chat}) {
           say(command, `There is no chat ${arg}. /chats lists the ones you have.`);
           return;
         }
-        // The folder is fixed when JOEBOT starts, so a chat from another
-        // folder would otherwise change files in the wrong project.
-        if (session.folder && fs.existsSync(session.folder) && !sameFolder(session.folder, process.cwd())) {
+        if (worksElsewhere(session)) {
           say(command, `Chat ${session.number} works in ${shortPath(session.folder)}. Quit, then open it there with:\njoebot --session ${session.number}`);
           return;
         }
@@ -947,6 +934,7 @@ function App({saved, chat}) {
     interrupted.current = false;
     busyRef.current = true;
     setBusy(true);
+    liveRef.current = {id, input: shown};
     setLive({id, input: shown, events: []});
 
     let reply = '';
@@ -956,12 +944,7 @@ function App({saved, chat}) {
         provider: result.provider || previous.provider,
         model: result.model || previous.model
       }));
-      reply = result.reply || 'The model sent an empty reply. Try again, or switch model with /model.';
-      if (result.notice) {
-        // Close a code block that was cut in half, or the notice lands in it.
-        const open = (reply.match(/^\s*```/gm) || []).length % 2;
-        reply += `${open ? '\n```' : ''}\n\n${result.notice}`;
-      }
+      reply = replyText(result);
     } catch (error) {
       reply = error.name === 'AbortError' ? 'Stopped.' : `Could not finish: ${error.message}`;
     } finally {

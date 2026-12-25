@@ -1,11 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import vm from 'node:vm';
 
 const read = name => fs.readFileSync(new URL(`../public/${name}`, import.meta.url), 'utf8');
 
-// Just enough of a page to run the markdown code from app.js in Node.
+// Just enough of a page to build nodes in Node.
 class Node {
   constructor(tag) {
     Object.assign(this, {tag, attributes: {}, children: [], className: ''});
@@ -16,15 +15,17 @@ class Node {
   setAttribute(name, value) {
     this.attributes[name] = String(value);
   }
-  addEventListener() {}
+  addEventListener(name, run) {
+    this[`on${name}`] = run;
+  }
 }
 
-const context = vm.createContext({URL, document: {createElement: tag => new Node(tag), createElementNS: (space, tag) => new Node(tag), getElementById: () => null}});
-vm.runInContext(read('app.js'), context);
+globalThis.document = {createElement: tag => new Node(tag), createElementNS: (space, tag) => new Node(tag), getElementById: () => null};
+const {markdown} = await import('../public/markdown.js');
+const {answerTurn, approvalCard, liveTurn, questionCard} = await import('../public/turns.js');
+const {nameIn} = await import('../public/app.js');
 
-function render(source) {
-  return [...context.markdown(source)];
-}
+const render = source => markdown(source);
 
 function all(nodes, tag) {
   return nodes.flatMap(node => (node instanceof Node ? [...(node.tag === tag ? [node] : []), ...all(node.children, tag)] : []));
@@ -63,7 +64,9 @@ test('an unclosed code block and odd input do not hang or throw', () => {
 });
 
 test('the page never writes raw HTML and loads nothing from outside', () => {
-  assert.doesNotMatch(read('app.js'), /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\b/);
+  for (const file of fs.readdirSync(new URL('../public', import.meta.url)).filter(name => name.endsWith('.js'))) {
+    assert.doesNotMatch(read(file), /innerHTML|outerHTML|insertAdjacentHTML|document\.write|\beval\b/, file);
+  }
   const loaded = [...read('index.html').matchAll(/<(?:script|link|img)[^>]*\s(?:src|href)="([^"]+)"/g)].map(match => match[1]);
   assert.ok(loaded.length >= 3);
   assert.ok(loaded.every(url => /^\/[^/]/.test(url)), loaded.join(' '));
@@ -91,8 +94,50 @@ test('colouring code never changes its text', () => {
 });
 
 test('the greeting uses only the owner\'s name', () => {
-  assert.equal(context.nameIn(['Likes tea', 'My name is Joe']), 'Joe');
-  assert.equal(context.nameIn(['Call the user Ada.']), 'Ada');
-  assert.equal(context.nameIn(["User's name is Ada, a student"]), 'Ada');
-  assert.equal(context.nameIn(["My sister's name is Ada", 'Has a dog called Rex', '<b>']), '');
+  assert.equal(nameIn(['Likes tea', 'My name is Joe']), 'Joe');
+  assert.equal(nameIn(['Call the user Ada.']), 'Ada');
+  assert.equal(nameIn(["User's name is Ada, a student"]), 'Ada');
+  assert.equal(nameIn(["My sister's name is Ada", 'Has a dog called Rex', '<b>']), '');
+});
+
+const classes = nodes => nodes.flatMap(node => (node instanceof Node ? [node.className, ...classes(node.children)] : []));
+
+test('a card shows every line it was given and offers only its own choices', () => {
+  const decided = [];
+  const rows = [{type: 'same', line: 1, text: 'a'}, {type: 'del', line: 2, text: '<b>old</b>'}, {type: 'add', line: 2, text: 'new'}];
+  const card = approvalCard({title: 'Make this change?', about: 'x.js', kind: 'diff', rows, hidden: 0, choices: [{decision: 'once', label: 'Yes'}, {decision: 'deny', label: 'No'}]}, decision => decided.push(decision));
+  assert.match(text(card), /2-<b>old<\/b>2\+new/);
+  const buttons = all([card], 'button');
+  assert.deepEqual(buttons.map(text), ['Yes', 'No']);
+  buttons[1].onclick({currentTarget: {parentNode: {children: buttons}}});
+  assert.deepEqual(decided, ['deny']);
+  assert.ok(buttons.every(button => button.disabled), 'one press is all it takes');
+
+  const long = approvalCard({title: 'Run this command?', about: '', kind: 'command', rows: ['echo'], hidden: 12, choices: []}, () => {});
+  assert.match(text(long), /12 more lines are not shown/);
+});
+
+test('a question can be answered by a press, in words, or left to Joebot', () => {
+  const answers = [];
+  const card = questionCard({question: 'Which?', options: ['This', 'That']}, answer => answers.push(answer));
+  const buttons = all([card], 'button');
+  buttons[1].onclick();
+  buttons[2].onclick();
+  assert.deepEqual(answers, ['That', '']);
+  assert.match(text(card), /type your own answer/);
+});
+
+test('the work in progress says what it is doing, and stops saying so when it needs an answer', () => {
+  const live = {steps: [{verb: 'Read', target: 'a.js', detail: 'Running', state: 'running'}], tasks: [{task: 'Read', status: 'doing'}], text: 'So far', card: null, question: null};
+  assert.match(text(liveTurn(live, {})), /Read.*a\.js.*So far.*Working/);
+  const asking = {...live, card: {title: 'Run this command?', about: '', kind: 'command', rows: ['x'], hidden: 0, choices: []}};
+  assert.doesNotMatch(text(liveTurn(asking, {})), /Working/);
+});
+
+test('many finished steps are folded, and the fold says when one failed', () => {
+  const step = state => ({verb: 'Read', target: 'a.js', detail: '1 line', state});
+  const few = answerTurn({steps: [step('done')], reply: 'ok'});
+  assert.equal(all([few], 'details').length, 0);
+  const many = answerTurn({steps: [...Array.from({length: 5}, () => step('done')), step('failed')], reply: 'ok'});
+  assert.equal(text(all([many], 'summary')[0]), '6 steps, 1 not done');
 });

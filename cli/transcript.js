@@ -2,8 +2,10 @@
 // taken for it with how each went, and the reply. The terminal draws items as
 // they grow, saved chats hold them, and the web page shows the same ones.
 import {detailOfEvent, targetOf} from './describe.js';
+import {saveSession} from './sessions.js';
 
 const MAX_ARGUMENT_CHARS = 200;
+const UNFINISHED = 'JOEBOT closed before this was finished. Say continue, and it goes on from here.';
 
 function sameCall(a, b) {
   return a.tool === b.tool && JSON.stringify(a.arguments || {}) === JSON.stringify(b.arguments || {});
@@ -56,4 +58,40 @@ export function compactItem({id, input, reply, events = []}) {
           }
     )
   };
+}
+
+// The reply as it is shown, with what went wrong said after it.
+export function replyText({reply, notice}) {
+  const text = reply || 'The model sent an empty reply. Try again, or choose another model with /model in the terminal.';
+  if (!notice) {
+    return text;
+  }
+  // Close a code block that was cut in half, or the notice lands in it.
+  const open = (text.match(/^\s*```/gm) || []).length % 2;
+  return `${text}${open ? '\n```' : ''}\n\n${notice}`;
+}
+
+// Saves a chat as it stands: when a message is sent, after each step of it,
+// and with its reply, so a killed terminal loses little. live is the message
+// still being worked on. place is {number, updated, created} and is brought
+// up to date. Returns {problem}, or {forkedFrom} when it got a new number.
+export function saveChat(place, {items, live = null, messages, meta}) {
+  const all = [...items.filter(item => item.input), ...(live ? [{...live, reply: UNFINISHED}] : [])];
+  if (!all.length) {
+    return {};
+  }
+  const {problem, forked, ...saved} = saveSession({
+    ...place,
+    title: String(all[0].input).replace(/\s+/g, ' ').slice(0, 48),
+    folder: process.cwd(),
+    meta,
+    messages,
+    items: all.map(compactItem)
+  });
+  if (problem) {
+    return {problem};
+  }
+  const forkedFrom = forked ? place.number : null;
+  Object.assign(place, saved);
+  return {forkedFrom};
 }

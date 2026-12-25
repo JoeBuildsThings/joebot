@@ -10,7 +10,7 @@
     "predev": "node scripts/install.mjs",
     "pretest": "node scripts/install.mjs",
     "models": "node scripts/models.mjs",
-    "start": "node server/index.js",
+    "start": "node bin/joebot.js --web",
     "dev": "node --watch server/index.js"
   },
   "keywords": [

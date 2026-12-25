@@ -203,3 +203,24 @@ test('/resume alone opens a list to choose from', async () => {
   assert.equal(terminal.chat.number, older);
   terminal.close();
 });
+
+test('a long task is saved after every step, so a killed terminal loses little', async () => {
+  let release;
+  const held = new Promise(resolve => (release = resolve));
+  steps(calls(call('read_file', {path: 'package.json'})), async () => (await held, reply('Finished.')));
+  const terminal = await openTerminal();
+  await terminal.say('look into it');
+  await terminal.until(/Read\s+package\.json\s+\d+ lines/);
+  await terminal.until(() => loadSession(terminal.chat.number)?.items[0].events.length === 1);
+  const {number} = terminal.chat;
+  const cut = loadSession(number);
+  assert.equal(cut.messages.at(-1).role, 'tool', 'the model can go on from here');
+  assert.match(cut.items[0].reply, /closed before this was finished/);
+
+  release();
+  await terminal.until('Finished.');
+  await terminal.until(() => loadSession(number).items[0].reply === 'Finished.');
+  assert.equal(terminal.chat.number, number);
+  assert.equal(loadSession(number).items.length, 1);
+  terminal.close();
+});

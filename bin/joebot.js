@@ -14,6 +14,7 @@ joebot --continue        Carry on with the last chat of this folder
 joebot --session 10012   Open a saved chat by its number, in its own folder
 joebot --sessions        List saved chats and their numbers
 joebot -p "question"     Answer once and exit. Reads files, changes nothing
+joebot --web             Use the web page instead of the terminal, also with --session
 joebot --setup           Choose the model service, key and model
 joebot --version         Show the version
 joebot --help            Show this help
@@ -29,6 +30,7 @@ function options() {
         continue: {type: 'boolean', short: 'c'},
         session: {type: 'string', short: 's'},
         sessions: {type: 'boolean'},
+        web: {type: 'boolean', short: 'w'},
         setup: {type: 'boolean'},
         version: {type: 'boolean', short: 'v'},
         help: {type: 'boolean', short: 'h'}
@@ -98,9 +100,14 @@ async function start(chat) {
       process.exitCode = 1;
     }
   } else {
-    // One process: load the JSX loader here and run the TUI in place instead of
-    // spawning tsx, which spawned node again. Saves about 85 MB.
     try {
+      if (asked.web) {
+        const {serve} = await import('../server/index.js');
+        await serve(chat);
+        return;
+      }
+      // One process: load the JSX loader here and run the TUI in place instead
+      // of spawning tsx, which spawned node again. Saves about 85 MB.
       const {register} = await import('tsx/esm/api');
       register();
       // A file URL, not a bare path: Windows rejects drive letter paths in import().

@@ -24,14 +24,14 @@ const isTextMap = value => isObject(value) && Object.values(value).every(item =>
 
 function shapeProblem({command, args, env, url, headers, tools, type}) {
   if (type === 'sse' || type === 'ws') {
-    return `uses the ${type} transport, which JOEBOT does not speak. Most such servers have an http address too.`;
+    return `It uses the ${type} transport, which JOEBOT does not speak. Most such servers have an http address too.`;
   }
   if (typeof (url ?? command) !== 'string' || !(url ?? command).trim()) {
-    return 'needs a command or a url.';
+    return 'It needs a command or a url.';
   }
   for (const [name, value, fits, what] of [['args', args, isTextList, 'a list of texts'], ['tools', tools, isTextList, 'a list of names'], ['env', env, isTextMap, 'names with texts'], ['headers', headers, isTextMap, 'names with texts']]) {
     if (value !== undefined && !fits(value)) {
-      return `has ${name} that is not ${what}.`;
+      return `Under ${name} there should be ${what}.`;
     }
   }
   return null;
@@ -43,9 +43,9 @@ function addressProblem(address) {
     if (url.protocol === 'https:' || (url.protocol === 'http:' && isLocalHost(url.hostname))) {
       return null;
     }
-    return 'has an address that does not start with https, so anyone on the way could read it.';
+    return 'Its address does not start with https, so anyone on the way could read what is sent.';
   } catch {
-    return 'has a url that is not a full web address.';
+    return 'Its url is not a full web address.';
   }
 }
 
@@ -83,10 +83,10 @@ function readServer(name, given, from, file) {
     Object.assign(server, {command: fill(definition.command), args: (definition.args || []).map(fill), env: fillMap(definition.env)});
   }
   if (missing.length) {
-    server.problem = `needs ${missing.join(' and ')}, which is not set in your environment.`;
+    server.problem = `It needs ${missing.join(' and ')}, which is not set in your environment.`;
   }
   if (refused.length) {
-    server.problem = `asks for ${refused.join(' and ')}, a key JOEBOT keeps to itself.`;
+    server.problem = `It asks for ${refused.join(' and ')}, a key JOEBOT keeps to itself.`;
   }
   return server;
 }
@@ -96,13 +96,13 @@ function readList(file, from) {
   try {
     text = fs.readFileSync(file, 'utf8');
   } catch (error) {
-    return error.code === 'ENOENT' ? [] : [{name: path.basename(file), from, file, problem: `could not be read: ${error.message}`}];
+    return error.code === 'ENOENT' ? [] : [{name: path.basename(file), from, file, problem: `It could not be read: ${error.message}`}];
   }
   try {
     const servers = JSON.parse(text)?.mcpServers;
     return isObject(servers) ? Object.entries(servers).map(([name, given]) => readServer(name, given, from, file)) : [];
   } catch (error) {
-    return [{name: path.basename(file), from, file, problem: `is not valid JSON: ${error.message}`}];
+    return [{name: path.basename(file), from, file, problem: `It is not valid JSON: ${error.message}`}];
   }
 }
 

@@ -37,7 +37,22 @@ function summary({server, state, problem, tools, tokens}) {
   return {name, from, file, command, args, url, variables, state, problem, tokens, count: Object.keys(tools).length};
 }
 
-export const listServers = () => [...running.values()].map(summary);
+const blank = (server, state) => ({server, state, problem: server.problem, tools: {}, tokens: 0, client: null, pid: null});
+const mayRun = server => (server.problem ? 'failed' : server.disabled ? 'off' : isApproved(server) ? 'starting' : 'waiting');
+
+// Reads the files again, so an entry added or changed since the start is
+// listed as it is now. It is only listed: starting it takes a word of yours.
+export function listServers() {
+  for (const server of readServers()) {
+    const entry = running.get(server.name);
+    const idle = !entry?.client && entry?.state !== 'starting';
+    if (!entry || (idle && entry.server.fingerprint !== server.fingerprint)) {
+      const state = mayRun(server);
+      running.set(server.name, blank(server, state === 'starting' ? 'off' : state));
+    }
+  }
+  return [...running.values()].map(summary);
+}
 
 // Calls watcher with a server whenever its state changes. Returns how to stop.
 export function onServerChange(watcher) {
@@ -201,8 +216,7 @@ async function connect(entry) {
 // Starts your own servers, and those of the project you have agreed to.
 export async function startServers() {
   for (const server of readServers()) {
-    const state = server.problem ? 'failed' : server.disabled ? 'off' : isApproved(server) ? 'starting' : 'waiting';
-    running.set(server.name, {server, state, problem: server.problem, tools: {}, tokens: 0, client: null, pid: null});
+    running.set(server.name, blank(server, mayRun(server)));
   }
   const entries = [...running.values()];
   await Promise.all(entries.map(entry => (entry.state === 'starting' ? connect(entry) : change(entry, {}))));
@@ -220,7 +234,7 @@ export async function startServer(name, {fingerprint = null, always = false} = {
     throw new Error(fingerprint ? `${name} changed in ${server.file} just now, so it was not started. Look at it again.` : `${name} has not been agreed to yet.`);
   }
   await disconnect(running.get(name));
-  const entry = {server, state: 'failed', problem: server.problem, tools: {}, tokens: 0, client: null, pid: null};
+  const entry = blank(server, 'failed');
   running.set(name, entry);
   if (server.problem) {
     change(entry, {});

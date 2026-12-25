@@ -1,194 +1,220 @@
+// The web page of JOEBOT, started with joebot --web. It shows the same agent
+// and the same chats as the terminal, so whoever can send requests here can
+// run commands on this machine. It therefore listens on this machine only,
+// answers no other website, and wants a key that is new with every start and
+// is found only in the link the terminal prints.
 import './nodecheck.js';
 import './env.js';
-import {platformName} from './platform.js';
-import {setLastUserText} from './tools/exactquery.js';
-
-import express from 'express';
+import crypto from 'crypto';
+import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import {fileURLToPath} from 'url';
+import express from 'express';
 
-import {generate, listModels} from './ai/router.js';
+import {createDesk, Refusal} from '../cli/desk.js';
+import {listTitle} from '../cli/memory.js';
+import {shortPath} from '../cli/sessions.js';
+import {listModels} from './ai/router.js';
+import {clearMemories, getMemories, listMemories, removeMemory} from './ai/memory.js';
+import {closeServers, startServers} from './mcp/index.js';
+import {projectRoot, projectRootProblem} from './platform.js';
 
-import {
-  createConversation,
-  getConversation,
-  listConversations,
-  addMessage,
-  renameConversation,
-  deleteConversation
-} from './conversations/manager.js';
-
-import {
-  getMemories,
-  removeMemory,
-  clearMemories
-} from './ai/memory.js';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const app = express();
-
-const PORT = 8765;
 const HOST = '127.0.0.1';
+const PORT = 8765;
+const PORTS_TO_TRY = 10;
+// Phones and proxies close a connection that stays silent.
+const HEARTBEAT_MS = 20000;
 
-// Only answer requests addressed to this machine by name. A web page using
-// DNS rebinding would arrive with its own Host header and is refused.
-app.use((req, res, next) => {
-  const port = req.socket.localPort;
-  const allowed = [`${HOST}:${port}`, `localhost:${port}`];
-  if (!allowed.includes(String(req.headers.host || '').toLowerCase())) {
-    return res.status(403).json({error: 'Host not allowed'});
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
+const {version} = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
+
+// Only requests addressed to this machine by name are answered. A website
+// using DNS rebinding arrives with its own Host header. Browsers also name
+// the page a request comes from, and only our own may send one.
+function onlyThisPage(request, response, next) {
+  const port = request.socket.localPort;
+  const own = [`${HOST}:${port}`, `localhost:${port}`];
+  if (!own.includes(String(request.headers.host || '').toLowerCase())) {
+    response.status(403).json({error: 'Host not allowed'});
+  } else if (request.headers.origin && !own.some(host => request.headers.origin === `http://${host}`)) {
+    response.status(403).json({error: 'Origin not allowed'});
+  } else {
+    response.set({'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-cache'});
+    next();
   }
-  // Browsers name the page a request comes from. Another website open in the
-  // same browser can send simple requests here, so only this page may.
-  if (req.headers.origin && !allowed.some(own => req.headers.origin === `http://${own}`)) {
-    return res.status(403).json({error: 'Origin not allowed'});
-  }
-  next();
-});
+}
 
-app.use(express.json({limit: '1mb'}));
-app.use(express.static(path.join(__dirname, '../public')));
-
-app.get('/api/status', (req, res) => {
-  res.json({
-    name: 'JOEBOT',
-    status: 'online',
-    runtime: platformName,
-    providers: listModels(),
-    memory: {
-      enabled: true,
-      count: getMemories().length
+// Other apps and users of this machine can reach the port too, and they do
+// not know the key. It travels in a header, which no form or image can send.
+function onlyWithKey(key) {
+  const wanted = Buffer.from(key);
+  return (request, response, next) => {
+    const given = Buffer.from(String(request.headers['x-joebot-key'] || ''));
+    if (given.length === wanted.length && crypto.timingSafeEqual(given, wanted)) {
+      next();
+    } else {
+      response.status(401).json({error: 'This page needs the link that joebot --web printed. Open it again from the terminal.'});
     }
+  };
+}
+
+function createApp(key) {
+  const desk = createDesk();
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(onlyThisPage);
+  app.use('/api', onlyWithKey(key), express.json({limit: '1mb'}));
+  app.use(express.static(path.join(root, 'public')));
+
+  const text = value => (typeof value === 'string' ? value.trim() : '');
+  const done = response => response.json({ok: true});
+
+  app.get('/api/state', (request, response) => {
+    const [first] = listModels();
+    response.json({version, folder: shortPath(projectRoot), problem: projectRootProblem, model: first?.model || null, provider: first?.provider || null});
   });
-});
 
-app.get('/api/chats', (req, res) => {
-  res.json(listConversations());
-});
-
-app.post('/api/chats', (req, res) => {
-  const firstMessage =
-    typeof req.body?.message === 'string' ? req.body.message : '';
-
-  const chat = createConversation(firstMessage);
-
-  res.status(201).json(chat);
-});
-
-app.get('/api/chats/:id', (req, res) => {
-  const chat = getConversation(req.params.id);
-
-  if (!chat) {
-    return res.status(404).json({error: 'Chat not found'});
-  }
-
-  res.json(chat);
-});
-
-app.patch('/api/chats/:id', (req, res) => {
-  const title =
-    typeof req.body?.title === 'string' ? req.body.title.trim() : '';
-
-  if (!title) {
-    return res.status(400).json({error: 'Title is required'});
-  }
-
-  if (!getConversation(req.params.id)) {
-    return res.status(404).json({error: 'Chat not found'});
-  }
-
-  res.json(renameConversation(req.params.id, title));
-});
-
-app.delete('/api/chats/:id', (req, res) => {
-  const deleted = deleteConversation(req.params.id);
-
-  if (!deleted) {
-    return res.status(404).json({error: 'Chat not found'});
-  }
-
-  res.json({success: true});
-});
-
-app.post('/api/chats/:id/messages', async (req, res) => {
-  try {
-    const chat = getConversation(req.params.id);
-
-    if (!chat) {
-      return res.status(404).json({error: 'Chat not found'});
-    }
-
-    const message =
-      typeof req.body?.message === 'string' ? req.body.message.trim() : '';
-
-    if (!message) {
-      return res.status(400).json({error: 'Message is required'});
-    }
-
-    setLastUserText(message);
-
-    const messages = [
-      ...chat.messages.map(item => ({
-        role: item.role,
-        content: item.content
-      })),
-      {role: 'user', content: message}
-    ];
-
-    const result = await generate({messages, projectMemory: false});
-
-    addMessage(req.params.id, 'user', message);
-    addMessage(req.params.id, 'assistant', result.reply);
-
-    const updatedChat = getConversation(req.params.id);
-
-    res.json({
-      chat: updatedChat,
-      reply: result.reply,
-      provider: result.provider,
-      model: result.model
+  // One line of JSON for each event, for as long as the page is open.
+  app.get('/api/events', (request, response) => {
+    response.writeHead(200, {'Content-Type': 'application/x-ndjson'});
+    const send = event => response.write(`${JSON.stringify(event)}\n`);
+    send({type: 'view', ...desk.view()});
+    const forget = desk.subscribe(send);
+    const beat = setInterval(() => response.write('\n'), HEARTBEAT_MS);
+    response.on('close', () => {
+      clearInterval(beat);
+      forget();
     });
-  } catch (error) {
-    console.error('[JOEBOT] Chat error:', error.message);
-
-    // Model failure messages are written for the user and carry no secrets.
-    if (error.code === 'MODEL_FAILED') {
-      return res.status(error.status === 429 ? 429 : 503).json({error: error.message});
-    }
-
-    res.status(500).json({error: 'JOEBOT could not answer. Check the terminal running the server for details.'});
-  }
-});
-
-// The page is not in a project, so it shows only what is true everywhere.
-app.get('/api/memory', (req, res) => {
-  res.json({memories: getMemories()});
-});
-
-app.delete('/api/memory', (req, res) => {
-  clearMemories();
-  res.json({success: true});
-});
-
-app.delete('/api/memory/:index', (req, res) => {
-  const index = Number(req.params.index);
-  const memories = getMemories();
-
-  if (!Number.isInteger(index) || index < 0 || index >= memories.length) {
-    return res.status(404).json({error: 'Memory not found'});
-  }
-
-  removeMemory(memories[index], 'everywhere');
-  res.json({success: true});
-});
-
-export default app;
-
-// Listen only when run directly (npm start), so tests can import the app.
-if (process.argv[1] && path.resolve(process.argv[1]) === __filename) {
-  app.listen(PORT, HOST, () => {
-    console.log(`[JOEBOT] Online at http://${HOST}:${PORT}`);
   });
+
+  app.get('/api/chats', (request, response) => response.json(desk.chats()));
+  app.get('/api/chats/:number', (request, response) => response.json(desk.chat(request.params.number)));
+  app.delete('/api/chats/:number', (request, response) => {
+    desk.remove(request.params.number);
+    done(response);
+  });
+
+  app.post('/api/messages', (request, response) => {
+    const message = text(request.body?.message);
+    if (!message) {
+      throw new Refusal('There is no message to send.', 400);
+    }
+    desk.send(message, request.body.chat ?? null);
+    response.status(202).json({ok: true});
+  });
+  app.post('/api/decision', (request, response) => {
+    desk.decide(request.body?.id, request.body?.decision);
+    done(response);
+  });
+  app.post('/api/answer', (request, response) => {
+    desk.answer(request.body?.id, text(request.body?.answer) || null);
+    done(response);
+  });
+  app.post('/api/stop', (request, response) => {
+    desk.stop();
+    done(response);
+  });
+  app.post('/api/undo', async (request, response) => response.json(await desk.undo(request.body?.force === true)));
+
+  app.get('/api/beside', (request, response) => response.json(desk.beside()));
+  app.post('/api/servers/:name/start', async (request, response) => {
+    await desk.startServer(request.params.name, {fingerprint: text(request.body?.fingerprint) || null, always: request.body?.always === true});
+    done(response);
+  });
+  app.post('/api/servers/:name/stop', async (request, response) => {
+    await desk.stopServer(request.params.name);
+    done(response);
+  });
+  app.post('/api/commands/:id/stop', async (request, response) => {
+    await desk.stopCommand(request.params.id);
+    done(response);
+  });
+  app.post('/api/revoke', (request, response) => {
+    desk.revoke();
+    done(response);
+  });
+
+  app.get('/api/memory', (request, response) => {
+    response.json({lists: listMemories().map(list => ({scope: list.scope, title: listTitle(list), facts: list.facts}))});
+  });
+  // Forgets one fact, or a whole list when no fact is named.
+  app.post('/api/memory/forget', (request, response) => {
+    const {scope, fact} = request.body || {};
+    if (fact === undefined) {
+      clearMemories(scope);
+    } else if (!getMemories(scope).includes(fact)) {
+      throw new Refusal('That is not remembered any more.', 404);
+    } else {
+      removeMemory(fact, scope);
+    }
+    done(response);
+  });
+
+  app.use('/api', () => {
+    throw new Refusal('Not found', 404);
+  });
+
+  app.use((error, request, response, next) => {
+    if (response.headersSent) {
+      next(error);
+    } else if (error instanceof Refusal) {
+      response.status(error.status).json({error: error.message});
+    } else if (error.status === 413) {
+      response.status(413).json({error: 'That message is too long to send. Put the text in a file and ask about the file.'});
+    } else if (error.status >= 400 && error.status < 500) {
+      response.status(error.status).json({error: 'That request could not be read.'});
+    } else {
+      console.error('[JOEBOT]', error);
+      response.status(500).json({error: 'Something went wrong. The terminal running joebot --web has the details.'});
+    }
+  });
+  return app;
+}
+
+// Starts the page and returns {url, key, close}. Port 0 takes any free one.
+export function listen({port = 0} = {}) {
+  const key = crypto.randomBytes(16).toString('base64url');
+  const server = http.createServer(createApp(key));
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(port, HOST, () => {
+      startServers().catch(error => console.error(`[JOEBOT] MCP servers could not be started: ${error.message}`));
+      resolve({
+        key,
+        // The part after # stays in the browser and is never sent anywhere.
+        url: `http://${HOST}:${server.address().port}/#key=${key}`,
+        async close() {
+          server.closeAllConnections();
+          await new Promise(resolve => server.close(resolve));
+          await closeServers();
+        }
+      });
+    });
+  });
+}
+
+// What joebot --web does: start on the usual port, or the next free one, and
+// say where the page is.
+export async function serve(chat = null) {
+  let page;
+  for (let port = PORT; !page; port++) {
+    page = await listen({port}).catch(error => {
+      if (error.code !== 'EADDRINUSE' || port >= PORT + PORTS_TO_TRY - 1) {
+        throw error;
+      }
+      return null;
+    });
+  }
+  console.log(`JOEBOT is working in ${shortPath(projectRoot)}. Open this link in a browser on this machine:\n\n${page.url}${chat ? `&chat=${chat.number}` : ''}\n\nThe link holds the key to this page, so keep it to yourself. Ctrl+C ends it.`);
+  if (projectRootProblem) {
+    console.log(`\n${projectRootProblem}`);
+  }
+  const leave = async () => {
+    await Promise.race([page.close(), new Promise(resolve => setTimeout(resolve, 1500))]);
+    process.exit(0);
+  };
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    process.once(signal, leave);
+  }
 }

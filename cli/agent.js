@@ -86,6 +86,8 @@ class Agent {
     this.approveTool = options.approveTool || null;
     this.onText = options.onText || null;
     this.onReset = options.onReset || null;
+    // Called when the messages hold something new worth saving.
+    this.onProgress = options.onProgress || null;
     // Asks the user a question and returns their answer, or null.
     this.askUser = options.askUser || null;
     // A helper looks something up for another agent and answers only to it.
@@ -197,6 +199,7 @@ class Agent {
     const systemAddition = lookOnly ? `${AGENT_INSTRUCTIONS}\n\n${mode}` : AGENT_INSTRUCTIONS;
     const maxSteps = this.isHelper ? HELPER_STEPS : MAX_STEPS;
     this.trimHistory();
+    this.onProgress?.();
 
     const toolCalls = [];
     let lastText = '';
@@ -421,6 +424,7 @@ class Agent {
       }
 
       this.trimHistory();
+      this.onProgress?.();
 
       if (this.aborted) {
         return this.finishStopped(toolCalls);

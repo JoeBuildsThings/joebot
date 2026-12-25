@@ -1,9 +1,9 @@
 // The /memory command: shows what is remembered here, and forgets one fact by
 // its number without spending a model request.
-import {homeDir} from '../server/platform.js';
 import {listMemories, removeMemory} from '../server/ai/memory.js';
+import {shortPath} from './sessions.js';
 
-const short = text => (text.includes(homeDir) ? text.replace(homeDir, '~') : text);
+export const listTitle = ({title, folder}) => (folder ? `Only in ${shortPath(folder)}` : title);
 
 export function memoryCommand(arg = '') {
   const lists = listMemories();
@@ -23,12 +23,12 @@ export function memoryCommand(arg = '') {
   }
 
   let count = 0;
-  const parts = lists.map(({title, file, facts, unread}) =>
+  const parts = lists.map(({title, folder, file, facts, unread}) =>
     [
-      `**${short(title)}**`,
+      `**${listTitle({title, folder})}**`,
       ...(facts.length ? facts.map(fact => `${++count}. ${fact}`) : ['Nothing yet.']),
       ...(unread ? [`The oldest ${unread} no longer fit in a request, so they are kept but not read. Forget some to make room.`] : []),
-      `Kept in \`${short(file)}\``
+      `Kept in \`${shortPath(file)}\``
     ].join('\n')
   );
   const hint = count ? 'Remove one with /memory forget and its number, or edit the file.' : 'Say "remember that ..." and JOEBOT will keep it.';

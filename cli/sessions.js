@@ -188,6 +188,13 @@ export function sameFolder(a, b) {
   return real(a) === real(b);
 }
 
+// The folder JOEBOT may touch is fixed when it starts, so a chat from another
+// one would change files in the wrong project. A folder that is gone does not
+// count: that chat can go on anywhere.
+export function worksElsewhere({folder}) {
+  return Boolean(folder) && fs.existsSync(folder) && !sameFolder(folder, process.cwd());
+}
+
 export function lastSessionIn(folder) {
   for (const number of newestFirst()) {
     const session = loadSession(number);
