@@ -3,6 +3,7 @@ import {Box, Static, useApp, useInput, usePaste, render} from 'ink';
 import {listSkills} from '../../server/ai/skills.js';
 import {listSessions, loadSession, saveSession, newSessionId, ago} from '../sessions.js';
 import {sessionKey, decisionsFor} from '../approvals.js';
+import {addEvent, compactItem} from '../transcript.js';
 import endpoint from '../../server/config/endpoint.js';
 import {g} from './glyphs.js';
 import {cleanPaste, continueLine, insert, lineEnd, lineStart, moveLine} from './editor.js';
@@ -20,16 +21,12 @@ import {
   ApprovalCard,
   CommandMenu,
   PromptBox,
-  Footer,
-  detailOfEvent
+  Footer
 } from './components.jsx';
 
 const WELCOME = {id: 'welcome', welcome: true};
 // Only a single word is still a command being typed.
 const typingCommand = text => /^\/\S*$/.test(text);
-function sameCall(a, b) {
-  return a.tool === b.tool && JSON.stringify(a.arguments || {}) === JSON.stringify(b.arguments || {});
-}
 
 function App() {
   const {exit} = useApp();
@@ -101,39 +98,15 @@ function App() {
 
         const instance = new Agent({
           onTool(event) {
-            const list = [...events.current];
+            let list = events.current;
 
             if (event.phase === 'requested' && bufRef.current.trim()) {
-              list.push({phase: 'note', text: bufRef.current.trim()});
+              list = addEvent(list, {phase: 'note', text: bufRef.current.trim()});
               bufRef.current = '';
               setStream('');
             }
 
-            if (event.phase === 'completed' || event.phase === 'denied') {
-              let index = -1;
-              for (let i = list.length - 1; i >= 0; i--) {
-                if (list[i].phase === 'requested' && sameCall(list[i], event)) {
-                  index = i;
-                  break;
-                }
-              }
-              if (index < 0) {
-                for (let i = list.length - 1; i >= 0; i--) {
-                  if (list[i].phase === 'requested' && list[i].tool === event.tool) {
-                    index = i;
-                    break;
-                  }
-                }
-              }
-              if (index >= 0) {
-                list[index] = event;
-              } else {
-                list.push(event);
-              }
-            } else {
-              list.push(event);
-            }
-
+            list = addEvent(list, event);
             events.current = list;
             setLive(previous => (previous ? {...previous, events: list} : previous));
           },
@@ -209,35 +182,6 @@ function App() {
       process.stdout.off('resize', onResize);
     };
   }, []);
-
-  function shrinkArgs(args) {
-    const out = {};
-    for (const [key, value] of Object.entries(args || {})) {
-      out[key] =
-        typeof value === 'string' && value.length > 200
-          ? value.slice(0, 200) + '...'
-          : value;
-    }
-    return out;
-  }
-
-  function compactItem(item) {
-    return {
-      id: item.id,
-      input: item.input,
-      reply: item.reply,
-      events: (item.events || []).map(event =>
-        event.phase === 'note'
-          ? {phase: 'note', text: event.text}
-          : {
-              phase: event.phase,
-              tool: event.tool,
-              arguments: shrinkArgs(event.arguments),
-              detail: detailOfEvent(event)
-            }
-      )
-    };
-  }
 
   function persist(list) {
     const target = agentRef.current;
