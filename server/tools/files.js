@@ -1,8 +1,8 @@
 // Lists the files of a project for search_code and find_files, leaving out
 // what git ignores: build output and packages buried the real matches.
-import {execFile} from 'child_process';
 import {promises as fs} from 'fs';
 import path from 'path';
+import {git} from './git.js';
 import {mayHoldSecrets} from './secrets.js';
 
 const MAX_FILES = 50000;
@@ -14,17 +14,9 @@ const GENERATED = new Set([
 ]);
 
 // Files git tracks or would track, relative to directory, or null without git.
-// A downloaded project can name a program for git to run as its file monitor,
-// so that is turned off.
-function fromGit(directory, signal) {
-  return new Promise(resolve => {
-    execFile(
-      'git',
-      ['--no-optional-locks', '-c', 'core.fsmonitor=false', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'],
-      {cwd: directory, maxBuffer: 64 * 1024 * 1024, timeout: GIT_TIMEOUT_MS, windowsHide: true, signal},
-      (error, stdout) => resolve(error ? null : [...new Set(stdout.split('\0').filter(Boolean))])
-    );
-  });
+async function fromGit(directory, signal) {
+  const listed = await git(directory, ['ls-files', '-z', '--cached', '--others', '--exclude-standard'], {signal, timeout: GIT_TIMEOUT_MS}).catch(() => null);
+  return listed === null ? null : [...new Set(listed.split('\0').filter(Boolean))];
 }
 
 async function fromDisk(directory, signal) {

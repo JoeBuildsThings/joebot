@@ -31,6 +31,7 @@ Joebot can run commands on your machine, so the defaults are strict.
 * **Exact changes.** The approval card shows the exact lines a file change adds and removes. If the file changes on disk before you answer, nothing is written.
 * **Plan mode and one shot mode.** The model is offered only tools that read, and a call to any other tool is refused.
 * **Instruction files.** `AGENTS.md` and `JOEBOT.md` in a project are not read through a symlink that leaves the project or points at a secret.
+* **Git.** Reviewing or searching a project never starts a program named in that project's own git settings, such as a filter, a file monitor or a remote. `/review` stops and says so when it finds one. All of it goes through `server/tools/git.js`.
 * **Shell guard.** Commands run without any environment variable that looks like a key, token, password or connection string. Destructive commands and paths outside the project are refused. A command stops after 30 seconds, with everything it started, unless you raise `JOEBOT_COMMAND_TIMEOUT_MS`.
 * **Search.** `search_code` and `find_files` skip what git ignores. Patterns run on a separate thread that is ended after 15 seconds, so a bad one cannot freeze the terminal.
 * **Keys.** Plain `http://` is refused except for a server on your own machine or network, and an OpenRouter key is never sent to another service.

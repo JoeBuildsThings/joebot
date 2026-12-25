@@ -15,6 +15,7 @@ Start with `/doctor` inside Joebot. It checks Node, your keys, the folder and th
 | `Trying again in` | The service was busy. Joebot waits and retries by itself; `Esc` stops it. |
 | `this reply is cut short` | The model hit its own length limit. Say `continue`. |
 | `same call 3 times in a row` | The model was stuck in a loop. Give it more detail, or pick another with `/model`. |
+| `own git settings start a program` | The folder came with git settings that run something on its files, so `/review` did not start. If you trust it, run `git diff` yourself and pipe it: `git diff \| joebot -p "look for bugs in this"`. |
 | `can hold secrets` | The file name looks like a key or credential file, so Joebot will not open it. Rename it if it holds none. |
 | A model keeps failing | Free models are retired often. Run `npm run models` to see which ones answer, then pick another with `joebot --setup`. |
 | `Could not connect to` | No internet connection, a VPN or proxy in the way, or a local server that is not running. |
