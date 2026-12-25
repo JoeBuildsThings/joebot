@@ -1,124 +1,201 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import {fileURLToPath} from 'url';
+
+// Saved chats, one file each, named by the number people type to open them.
+// The launcher reads this before it enters a chat's folder, so nothing here
+// may import server/platform.js, which fixes the project folder when it loads.
 
 // JOEBOT_DATA_DIR lets tests use a scratch folder instead of the real data.
 const DATA = process.env.JOEBOT_DATA_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'data');
 const DIR = path.join(DATA, 'sessions');
-const WEB_FILE = path.join(DATA, 'conversations.json');
-const WEB_PREFIX = 'web_';
+const FIRST_NUMBER = 10001;
+// The highest number of a deleted chat, so no number is ever given out twice.
+const DELETED = path.join(DIR, 'deleted');
+// Chats the web page kept apart before it shared this store.
+const OLD_WEB_FILE = path.join(DATA, 'conversations.json');
 
-export function newSessionId() {
-  const d = new Date();
-  const pad = n => String(n).padStart(2, '0');
-  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}_${Math.random().toString(36).slice(2, 5)}`;
-}
+const fileOf = number => path.join(DIR, `${number}.json`);
 
-// Returns null on success or the error message, so the UI can say so.
-export function saveSession(session) {
+function fileNames() {
   try {
-    fs.mkdirSync(DIR, {recursive: true});
-    const file = path.join(DIR, session.id + '.json');
-    const temp = file + '.tmp';
-    fs.writeFileSync(temp, JSON.stringify({...session, updated: Date.now()}));
-    fs.renameSync(temp, file);
-    return null;
-  } catch (error) {
-    return error.message;
-  }
-}
-
-function cliSessions() {
-  try {
-    return fs
-      .readdirSync(DIR)
-      .filter(name => name.endsWith('.json'))
-      .map(name => {
-        try {
-          const data = JSON.parse(fs.readFileSync(path.join(DIR, name), 'utf8'));
-          return {
-            id: data.id,
-            title: data.title || 'Untitled',
-            updated: data.updated || 0,
-            count: (data.items || []).length,
-            source: 'cli'
-          };
-        } catch {
-          return null;
-        }
-      })
-      .filter(Boolean);
+    return fs.readdirSync(DIR);
   } catch {
     return [];
   }
 }
 
-// Chats saved by the older web UI and REPL. Read only: JOEBOT never writes
-// this file, a resumed web chat continues as a new CLI session.
-function readWebStore() {
+function numbers() {
+  return fileNames()
+    .filter(name => /^\d+\.json$/.test(name))
+    .map(name => parseInt(name, 10));
+}
+
+function highestDeleted() {
   try {
-    const data = JSON.parse(fs.readFileSync(WEB_FILE, 'utf8'));
-    return data && typeof data === 'object' ? data : {};
+    return Number(fs.readFileSync(DELETED, 'utf8')) || 0;
   } catch {
-    return {};
+    return 0;
   }
 }
 
-function webSessions() {
-  return Object.values(readWebStore())
-    .filter(chat => chat && Array.isArray(chat.messages) && chat.messages.length)
-    .map(chat => ({
-      id: WEB_PREFIX + chat.id,
-      title: chat.title || 'Untitled',
-      updated: Date.parse(chat.updatedAt) || 0,
-      count: chat.messages.filter(message => message.role === 'user').length,
-      source: 'web'
-    }));
-}
-
-export function listSessions() {
-  return [...cliSessions(), ...webSessions()].sort((a, b) => b.updated - a.updated);
-}
-
-function loadWebSession(id) {
-  const chat = readWebStore()[id.slice(WEB_PREFIX.length)];
-  if (!chat || !Array.isArray(chat.messages)) {
-    return null;
-  }
-  const messages = chat.messages
-    .filter(message => (message.role === 'user' || message.role === 'assistant') && typeof message.content === 'string')
-    .map(message => ({role: message.role, content: message.content}));
-  const items = [];
-  messages.forEach((message, i) => {
-    if (message.role === 'user') {
-      const next = messages[i + 1];
-      items.push({
-        id: `${id}_${i}`,
-        input: message.content,
-        reply: next?.role === 'assistant' ? next.content : '',
-        events: []
-      });
+// Takes the next number by creating its file, which only one process can do.
+function claimNumber() {
+  fs.mkdirSync(DIR, {recursive: true});
+  for (let number = Math.max(FIRST_NUMBER - 1, highestDeleted(), ...numbers()) + 1; ; number++) {
+    try {
+      fs.closeSync(fs.openSync(fileOf(number), 'wx', 0o600));
+      return number;
+    } catch (error) {
+      if (error.code !== 'EEXIST') {
+        throw error;
+      }
     }
-  });
-  return {
-    id: newSessionId(),
-    created: Date.parse(chat.createdAt) || Date.now(),
-    title: chat.title || 'Untitled',
-    messages,
-    items,
-    source: 'web'
-  };
+  }
 }
 
-export function loadSession(id) {
-  if (String(id).startsWith(WEB_PREFIX)) {
-    return loadWebSession(id);
+function write(number, session) {
+  const temp = `${fileOf(number)}.${process.pid}.tmp`;
+  fs.writeFileSync(temp, JSON.stringify({...session, number}), {mode: 0o600});
+  fs.renameSync(temp, fileOf(number));
+}
+
+let numbered = false;
+
+// Chats from before numbers get one, once. Moving a file is a single step, so
+// two JOEBOTs starting together cannot copy a chat twice or lose it.
+function numberOldChats() {
+  if (numbered) {
+    return;
+  }
+  numbered = true;
+  // The old names begin with the date, so this is oldest first.
+  for (const name of fileNames().filter(name => /^\d{8}_.*\.json$/.test(name)).sort()) {
+    const number = claimNumber();
+    try {
+      fs.renameSync(path.join(DIR, name), fileOf(number));
+    } catch {
+      fs.rmSync(fileOf(number), {force: true});
+    }
+  }
+  numberOldWebChats();
+}
+
+function numberOldWebChats() {
+  const kept = path.join(DATA, 'conversations.old.json');
+  let chats;
+  try {
+    fs.renameSync(OLD_WEB_FILE, kept);
+    chats = Object.values(JSON.parse(fs.readFileSync(kept, 'utf8')) || {});
+  } catch {
+    return;
+  }
+  for (const chat of chats) {
+    if (!Array.isArray(chat?.messages) || !chat.messages.length) {
+      continue;
+    }
+    const messages = chat.messages
+      .filter(message => ['user', 'assistant'].includes(message.role) && typeof message.content === 'string')
+      .map(({role, content}) => ({role, content}));
+    const items = messages.flatMap((message, i) =>
+      message.role === 'user'
+        ? [{id: String(i), input: message.content, reply: messages[i + 1]?.role === 'assistant' ? messages[i + 1].content : '', events: []}]
+        : []
+    );
+    const updated = Date.parse(chat.updatedAt) || Date.now();
+    const number = claimNumber();
+    write(number, {created: Date.parse(chat.createdAt) || updated, updated, title: chat.title || 'Untitled', messages, items});
+    fs.utimesSync(fileOf(number), updated / 1000, updated / 1000);
+  }
+}
+
+export function loadSession(number) {
+  numberOldChats();
+  if (!/^\d{5,}$/.test(String(number))) {
+    return null;
   }
   try {
-    return JSON.parse(fs.readFileSync(path.join(DIR, id + '.json'), 'utf8'));
+    const session = JSON.parse(fs.readFileSync(fileOf(number), 'utf8'));
+    const list = value => (Array.isArray(value) ? value : []);
+    return {...session, number: Number(number), messages: list(session.messages), items: list(session.items)};
   } catch {
     return null;
   }
+}
+
+// Saves a chat and returns {number, updated, forked}, or {problem} so the
+// screen can say it. Pass back what the last save or load gave: when the file
+// has changed since, the chat is open in another window too, and this one is
+// saved under a number of its own instead of over the other.
+export function saveSession(session) {
+  try {
+    numberOldChats();
+    const saved = session.number ? loadSession(session.number) : null;
+    const forked = Boolean(saved) && saved.updated !== session.updated;
+    const number = session.number && !forked ? session.number : claimNumber();
+    // Always later than the last save, even within one millisecond.
+    const updated = Math.max(Date.now(), (saved?.updated || 0) + 1);
+    write(number, {...session, updated});
+    return {number, updated, forked};
+  } catch (error) {
+    return {problem: error.message};
+  }
+}
+
+export function deleteSession(number) {
+  if (!loadSession(number)) {
+    return false;
+  }
+  fs.writeFileSync(DELETED, String(Math.max(Number(number), highestDeleted())));
+  fs.rmSync(fileOf(number));
+  return true;
+}
+
+// By the file's own time, so a long history is not read in full to sort it.
+function newestFirst() {
+  numberOldChats();
+  return numbers()
+    .map(number => ({number, time: fs.statSync(fileOf(number), {throwIfNoEntry: false})?.mtimeMs || 0}))
+    .sort((a, b) => b.time - a.time || b.number - a.number)
+    .map(({number}) => number);
+}
+
+export function listSessions(limit = Infinity) {
+  const list = [];
+  for (const number of newestFirst()) {
+    if (list.length >= limit) {
+      break;
+    }
+    const session = loadSession(number);
+    if (session) {
+      const {title = 'Untitled', updated = 0, folder = null, items} = session;
+      list.push({number, title, updated, folder, count: items.length});
+    }
+  }
+  return list;
+}
+
+// Real paths, so a link or another spelling of the same folder still matches.
+export function sameFolder(a, b) {
+  const real = folder => {
+    try {
+      return fs.realpathSync.native(folder);
+    } catch {
+      return path.resolve(folder);
+    }
+  };
+  return real(a) === real(b);
+}
+
+export function lastSessionIn(folder) {
+  for (const number of newestFirst()) {
+    const session = loadSession(number);
+    if (session?.folder && sameFolder(session.folder, folder)) {
+      return session;
+    }
+  }
+  return null;
 }
 
 export function ago(ms) {
@@ -127,4 +204,18 @@ export function ago(ms) {
   if (s < 3600) return `${Math.floor(s / 60)}m ago`;
   if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
   return `${Math.floor(s / 86400)}d ago`;
+}
+
+export function shortPath(target) {
+  const home = os.homedir();
+  return target === home ? '~' : target.startsWith(home + path.sep) ? '~' + target.slice(home.length) : target;
+}
+
+// One chat of a list. The folder is named only when it is not this one.
+export function sessionLine({number, title, updated, count, folder}) {
+  const about = [ago(updated), `${count} ${count === 1 ? 'message' : 'messages'}`];
+  if (folder && !sameFolder(folder, process.cwd())) {
+    about.push(shortPath(folder));
+  }
+  return `${number}  ${title} (${about.join(', ')})`;
 }

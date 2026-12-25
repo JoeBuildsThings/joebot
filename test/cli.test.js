@@ -7,6 +7,7 @@ import http from 'node:http';
 import {spawn, spawnSync} from 'node:child_process';
 import {needsInstall} from '../scripts/install.mjs';
 import {reviewRequest} from '../cli/review.js';
+import {reply, startModel} from './helpers.js';
 
 const bin = path.resolve('bin/joebot.js');
 const scratch = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'joebot_cli_')));
@@ -62,6 +63,50 @@ test('joebot -p answers once, adds piped text, and offers no tool that changes t
   assert.equal(bodies[0].messages.at(-1).content, 'What is this?\n\nsome piped text');
   assert.ok(!bodies[0].tools.some(tool => /write|edit|run|save|remember|forget/.test(tool.function.name)));
   fs.rmSync(cwd, {recursive: true, force: true});
+});
+
+test('a chat is opened by its number from any folder, and carries on in its own', async () => {
+  const [data, shop, other] = [scratch(), scratch(), scratch()];
+  const model = await startModel([body => reply(`I got ${body.messages.length} messages.`)]);
+  const env = {...model.env, JOEBOT_DATA_DIR: data};
+  fs.mkdirSync(path.join(data, 'sessions'));
+  const store = (number, session) => fs.writeFileSync(path.join(data, 'sessions', `${number}.json`), JSON.stringify({created: 1, updated: 1, items: [{input: 'x'}], messages: [], ...session}));
+  store(10012, {title: 'Fix the shop', folder: shop, messages: [{role: 'user', content: 'The shop is broken'}, {role: 'assistant', content: 'Fixed.'}]});
+  store(10013, {title: 'Lost folder', folder: path.join(shop, 'gone')});
+
+  const list = await joebot(['--sessions'], {env, cwd: other});
+  assert.equal(list.code, 0);
+  assert.match(list.out, /10012\s+Fix the shop/);
+  assert.match(list.out, /joebot --session/);
+
+  const opened = await joebot(['--session', '10012', '-p', 'Is it?'], {env, cwd: other});
+  assert.equal(opened.code, 0, opened.err);
+  const [body] = model.bodies;
+  assert.match(body.messages[0].content, new RegExp(`Project folder: ${shop.replace(/[\\.*+?^$()[\]{}|]/g, '\\$&')}`));
+  assert.deepEqual(body.messages.slice(-3).map(message => message.content), ['The shop is broken', 'Fixed.', 'Is it?']);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(data, 'sessions', '10012.json'), 'utf8')).items.length, 2);
+
+  const last = await joebot(['--continue', '-p', 'And now?'], {env, cwd: shop});
+  assert.equal(last.code, 0, last.err);
+  assert.equal(model.bodies[1].messages.at(-2).role, 'assistant');
+
+  for (const [args, code, message] of [
+    [['--session', '19000'], 1, /There is no chat 19000/],
+    [['--session', 'abc'], 2, /abc is not a chat number/],
+    [['--session', '../x'], 2, /not a chat number/],
+    [['--session', '10013'], 1, /not there any more[\s\S]*\/resume 10013/]
+  ]) {
+    const result = await joebot(args, {env, cwd: other});
+    assert.equal(result.code, code, args.join(' '));
+    assert.match(result.err, message);
+  }
+  const none = await joebot(['--continue'], {env, cwd: other});
+  assert.equal(none.code, 1);
+  assert.match(none.err, /No saved chat in this folder/);
+  await model.close();
+  for (const folder of [data, shop, other]) {
+    fs.rmSync(folder, {recursive: true, force: true});
+  }
 });
 
 test('help, version and a wrong option answer without starting', async () => {

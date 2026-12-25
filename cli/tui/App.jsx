@@ -1,10 +1,11 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {Box, Static, useApp, useInput, usePaste, render} from 'ink';
+import {Box, Static, useApp, useInput, usePaste, useStdout, render} from 'ink';
 import {listSkills} from '../../server/ai/skills.js';
-import {listSessions, loadSession, saveSession, newSessionId, ago} from '../sessions.js';
+import {ago, listSessions, loadSession, sameFolder, saveSession, sessionLine, shortPath} from '../sessions.js';
 import {sessionKey, decisionsFor} from '../approvals.js';
 import {addEvent, compactItem} from '../transcript.js';
 import endpoint from '../../server/config/endpoint.js';
+import fs from 'fs';
 import {g} from './glyphs.js';
 import {cleanPaste, continueLine, insert, lineEnd, lineStart, moveLine} from './editor.js';
 import {platformName, asciiOnly, dumbTerminal, projectRootProblem} from '../../server/platform.js';
@@ -17,6 +18,7 @@ import {
   formatTokens,
   Welcome,
   Message,
+  Note,
   Live,
   ApprovalCard,
   CommandMenu,
@@ -25,20 +27,33 @@ import {
 } from './components.jsx';
 
 const WELCOME = {id: 'welcome', welcome: true};
+const NO_MODEL = {provider: null, model: null};
 // Only a single word is still a command being typed.
 const typingCommand = text => /^\/\S*$/.test(text);
 
-function App() {
-  const {exit} = useApp();
+const CLEAR_SCREEN = '\x1b[2J\x1b[3J\x1b[H';
 
-  const [items, setItems] = useState([WELCOME]);
+// An old chat as the transcript shows it, with a line that names it.
+const reopened = session => [
+  WELCOME,
+  ...session.items,
+  {id: `opened_${session.number}`, note: `Chat ${session.number}, last used ${ago(session.updated)}.`}
+];
+
+// saved is a chat to carry on with. chat is the one being written, which the
+// caller reads on exit to say how to open it again.
+function App({saved, chat}) {
+  const {exit} = useApp();
+  const {stdout} = useStdout();
+
+  const [items, setItems] = useState(() => (saved ? reopened(saved) : [WELCOME]));
   const [epoch, setEpoch] = useState(0);
-  const [size, setSize] = useState({columns: process.stdout.columns, rows: process.stdout.rows});
+  const [size, setSize] = useState({columns: stdout.columns, rows: stdout.rows});
   const layout = useMemo(() => layoutFor(size.columns, size.rows), [size]);
   const [live, setLive] = useState(null);
   const [agent, setAgent] = useState(null);
   const [loadError, setLoadError] = useState('');
-  const [meta, setMeta] = useState({provider: null, model: null});
+  const [meta, setMeta] = useState(saved?.meta || NO_MODEL);
   const metaRef = useRef(meta);
   metaRef.current = meta;
   const [editor, setEditor] = useState({text: '', cursor: 0});
@@ -61,7 +76,6 @@ function App() {
   const events = useRef([]);
   const session = useRef(new Set());
   const history = useRef([]);
-  const sessionRef = useRef({id: newSessionId(), created: Date.now()});
   const histIndex = useRef(-1);
   const busyRef = useRef(false);
   const interrupted = useRef(false);
@@ -135,6 +149,7 @@ function App() {
           }
         });
 
+        instance.messages = saved?.messages || [];
         agentRef.current = instance;
         setAgent(instance);
       })
@@ -163,43 +178,66 @@ function App() {
   // the Termux keyboard opening, just re-renders the live area.
   useEffect(() => {
     let timer = null;
-    let lastColumns = process.stdout.columns;
+    let lastColumns = stdout.columns;
     const onResize = () => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        const next = {columns: process.stdout.columns, rows: process.stdout.rows};
+        const next = {columns: stdout.columns, rows: stdout.rows};
         if (next.columns !== lastColumns) {
           lastColumns = next.columns;
-          process.stdout.write('\x1b[2J\x1b[3J\x1b[H');
+          stdout.write(CLEAR_SCREEN);
           setEpoch(value => value + 1);
         }
         setSize(next);
       }, 120);
     };
-    process.stdout.on('resize', onResize);
+    stdout.on('resize', onResize);
     return () => {
       clearTimeout(timer);
-      process.stdout.off('resize', onResize);
+      stdout.off('resize', onResize);
     };
   }, []);
 
   function persist(list) {
     const target = agentRef.current;
-    const real = list.filter(item => !item.welcome && item.input);
+    const real = list.filter(item => item.input);
     if (!target || !real.length) {
       return;
     }
-    const problem = saveSession({
-      id: sessionRef.current.id,
-      created: sessionRef.current.created,
+    const {problem, forked, ...place} = saveSession({
+      ...chat,
       title: String(real[0].input).replace(/\s+/g, ' ').slice(0, 48),
+      folder: process.cwd(),
       meta: metaRef.current,
       messages: target.messages,
       items: real.map(compactItem)
     });
     if (problem) {
       flash(`Chat not saved: ${problem}`);
+      return;
     }
+    if (forked) {
+      setItems(previous => [
+        ...previous,
+        {id: `forked_${place.number}`, note: `Chat ${chat.number} is open in another window and changed there, so from here on this one is chat ${place.number}.`}
+      ]);
+    }
+    Object.assign(chat, place);
+  }
+
+  // Clears the screen and shows this chat instead, or an empty one.
+  function show(session = null) {
+    stdout.write(CLEAR_SCREEN);
+    agentRef.current?.clear();
+    if (session && agentRef.current) {
+      agentRef.current.messages = session.messages;
+    }
+    Object.assign(chat, {number: session?.number, updated: session?.updated, created: session?.created || Date.now()});
+    if (session) {
+      setMeta(session.meta || NO_MODEL);
+    }
+    setItems(session ? reopened(session) : [WELCOME]);
+    setEpoch(value => value + 1);
   }
 
   // Save after a finished turn lands in items, outside any state updater.
@@ -498,66 +536,45 @@ function App() {
         exit();
         return;
 
+      case '/new':
       case '/clear':
-        process.stdout.write('\x1b[2J\x1b[3J\x1b[H');
-        if (agent?.clear) agent.clear();
-        // new session on clear
-        sessionRef.current = {id: newSessionId(), created: Date.now()};
-        setItems([WELCOME]);
-        setEpoch(value => value + 1);
+        show();
         return;
 
       case '/chats': {
-        const list = listSessions().slice(0, 12);
+        const list = listSessions(12);
         say(
           command,
           list.length
-            ? list
-                .map(
-                  (s, i) =>
-                    `${String(i + 1).padStart(2)}. ${s.title} (${ago(s.updated)}, ${s.count} turns${s.source === 'web' ? ', web' : ''})`
-                )
-                .join('\n') + '\n\nReopen one with /resume 1.'
+            ? `${list.map(sessionLine).join('\n')}\n\nReopen one with /resume and its number.`
             : 'No saved chats yet. Each chat saves after every reply.'
         );
         return;
       }
 
       case '/resume': {
-        const list = listSessions();
-        const pick = /^\d+$/.test(arg)
-          ? list[Number(arg) - 1]
-          : list.find(s => arg && s.id.startsWith(arg));
-        const target = agentRef.current;
-        if (!pick) {
-          say(command, 'Choose a chat number from /chats, for example /resume 1.');
+        if (!/^\d+$/.test(arg)) {
+          say(command, 'Type the number of a chat after it, like /resume 10012. /chats lists them.');
           return;
         }
-        if (!target) {
+        if (!agentRef.current) {
           say(command, 'Still starting up. Try again in a second.');
           return;
         }
-        const data = loadSession(pick.id);
-        if (!data) {
-          say(command, 'That chat file is missing or damaged, so it cannot be opened.');
+        const session = loadSession(arg);
+        if (!session) {
+          say(command, `There is no chat ${arg}. /chats lists the ones you have.`);
           return;
         }
-        process.stdout.write('\x1b[2J\x1b[3J\x1b[H');
-        target.messages = Array.isArray(data.messages) ? data.messages : [];
-        sessionRef.current = {id: data.id, created: data.created || Date.now()};
-        setMeta(data.meta || {provider: null, model: null});
-        setItems([WELCOME, ...(data.items || [])]);
-        setEpoch(value => value + 1);
+        // The folder is fixed when JOEBOT starts, so a chat from another
+        // folder would otherwise change files in the wrong project.
+        if (session.folder && fs.existsSync(session.folder) && !sameFolder(session.folder, process.cwd())) {
+          say(command, `Chat ${session.number} works in ${shortPath(session.folder)}. Quit, then open it there with:\njoebot --session ${session.number}`);
+          return;
+        }
+        show(session);
         return;
       }
-
-      case '/new':
-        process.stdout.write('\x1b[2J\x1b[3J\x1b[H');
-        if (agent?.clear) agent.clear();
-        sessionRef.current = {id: newSessionId(), created: Date.now()};
-        setItems([WELCOME]);
-        setEpoch(value => value + 1);
-        return;
 
       case '/model': {
         const {listModels} = await import('../../server/ai/router.js');
@@ -643,7 +660,8 @@ function App() {
       case '/status':
         say(
           command,
-          `Model: ${meta.model || 'none yet, send a message first'}\n` +
+          `Chat: ${chat.number || 'not saved yet, it saves after the first reply'}\n` +
+            `Model: ${meta.model || 'none yet, send a message first'}\n` +
             `Service: ${endpoint.name}${endpoint.openrouter && !endpoint.allowPaid ? ', free models only' : ''}\n` +
             `Context: about ${formatTokens(agent?.getContextTokens?.() || 0)} tokens in ${agent?.getContextSize?.() || 0} messages. Older turns are trimmed automatically.`
         );
@@ -685,8 +703,8 @@ function App() {
 
       case '/doctor': {
         const has = name => Boolean(process.env[name]);
-        const cols = process.stdout.columns || 0;
-        const rows = process.stdout.rows || 0;
+        const cols = stdout.columns || 0;
+        const rows = stdout.rows || 0;
         say(
           command,
           [
@@ -801,7 +819,7 @@ function App() {
         <Static key={epoch} items={items}>
           {item => (
             <Box key={item.id} flexDirection="column">
-              {item.welcome ? <Welcome /> : <Message item={item} />}
+              {item.welcome ? <Welcome /> : item.note ? <Note text={item.note} /> : <Message item={item} />}
             </Box>
           )}
         </Static>
@@ -831,39 +849,51 @@ function App() {
   );
 }
 
-const app = render(<App />, {exitOnCtrlC: false});
+// Puts the screen up. Tests pass a pretend terminal in streams.
+export function draw(saved = null, streams = {}) {
+  const chat = {number: saved?.number, updated: saved?.updated, created: saved?.created || Date.now()};
+  return {chat, app: render(<App saved={saved} chat={chat} />, {exitOnCtrlC: false, ...streams})};
+}
 
-// Leave the terminal usable however JOEBOT ends: cooked mode, cursor shown.
-function restoreTerminal() {
-  try {
-    if (process.stdin.isTTY) {
-      process.stdin.setRawMode(false);
+export async function run(saved) {
+  const {app, chat} = draw(saved);
+
+  // Leave the terminal usable however JOEBOT ends: cooked mode, cursor shown.
+  const restoreTerminal = () => {
+    try {
+      if (process.stdin.isTTY) {
+        process.stdin.setRawMode(false);
+      }
+    } catch {}
+    process.stdout.write('\x1b[?25h');
+  };
+  const sayHowToReturn = () => {
+    if (chat.number) {
+      console.log(`To carry on with this chat: joebot --session ${chat.number}`);
     }
-  } catch {}
-  process.stdout.write('\x1b[?25h');
-}
-
-function crash(error) {
-  try {
-    app.unmount();
-  } catch {}
-  restoreTerminal();
-  console.error('JOEBOT crashed:', error?.stack || error);
-  process.exit(1);
-}
-
-process.on('uncaughtException', crash);
-process.on('unhandledRejection', crash);
-
-for (const signal of ['SIGTERM', 'SIGHUP']) {
-  process.on(signal, () => {
-    app.unmount();
+  };
+  const crash = error => {
+    try {
+      app.unmount();
+    } catch {}
     restoreTerminal();
-    process.exit(0);
-  });
-}
+    console.error('JOEBOT crashed:', error?.stack || error);
+    sayHowToReturn();
+    process.exit(1);
+  };
 
-app.waitUntilExit().then(() => {
+  process.on('uncaughtException', crash);
+  process.on('unhandledRejection', crash);
+  for (const signal of ['SIGTERM', 'SIGHUP']) {
+    process.on(signal, () => {
+      app.unmount();
+      restoreTerminal();
+      process.exit(0);
+    });
+  }
+
+  await app.waitUntilExit();
   restoreTerminal();
+  sayHowToReturn();
   process.exit(0);
-});
+}

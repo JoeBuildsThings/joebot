@@ -1,10 +1,10 @@
 import React, {createContext, useContext, useEffect, useState} from 'react';
 import {Box, Text} from 'ink';
-import os from 'os';
 import fs from 'fs';
 import {g, wordmark} from './glyphs.js';
 import {editorRows} from './editor.js';
 import {approvalLines, approvalTitle, argsOf, clip, count, detailOfEvent, toolParts, visible} from '../describe.js';
+import {shortPath} from '../sessions.js';
 import models from '../../server/config/models.js';
 
 const VERSION = (() => {
@@ -50,8 +50,8 @@ export const COMMANDS = [
   ['/review', 'Look for bugs in uncommitted changes'],
   ['/usage', 'Show free requests left today'],
   ['/status', 'Show model and context size'],
-  ['/chats', 'List recent chats'],
-  ['/resume', 'Reopen a chat: /resume 1'],
+  ['/chats', 'List recent chats and their numbers'],
+  ['/resume', 'Reopen a chat: /resume 10012'],
   ['/new', 'Start a new chat'],
   ['/tools', 'List tools and approvals'],
   ['/permissions', 'List session approvals'],
@@ -86,11 +86,6 @@ export const APPROVAL_LABELS = {
 };
 
 const SHORT_LABELS = {once: 'Yes', session: 'Session', deny: 'No'};
-
-export function shortPath(target) {
-  const home = os.homedir();
-  return target === home ? '~' : target.startsWith(home + '/') ? '~' + target.slice(home.length) : target;
-}
 
 export function formatTokens(count) {
   return count >= 1000 ? `${(count / 1000).toFixed(1)}k` : String(count);
@@ -459,6 +454,17 @@ function Reply({text}) {
         }
         return line.trim() ? <Prose key={i} text={line} width={inner} lead={line.match(/^\s*/)[0]} /> : <Text key={i}> </Text>;
       })}
+    </Box>
+  );
+}
+
+// A line from JOEBOT itself, not from the model.
+export function Note({text}) {
+  const {width} = useLayout();
+  return (
+    <Box marginBottom={1}>
+      <Text dimColor>{`${g.note} `}</Text>
+      <Prose text={text} width={width - 2} />
     </Box>
   );
 }
