@@ -58,8 +58,11 @@ export function toolParts(tool, args) {
       return ['Ask', a.question];
     case 'update_tasks':
       return ['Tasks', ''];
-    default:
-      return [String(tool || 'Tool'), ''];
+    default: {
+      const [, server, name] = String(tool).match(/^mcp__(.+?)__(.+)$/) || [];
+      const main = Object.values(a).find(value => typeof value === 'string' && value.trim());
+      return server ? [server, [name, main].filter(Boolean).join(' ')] : [String(tool || 'Tool'), ''];
+    }
   }
 }
 
@@ -217,6 +220,8 @@ export function approvalLines(tool, args, showAll) {
     lines = [visible(String(args.fact ?? '').replace(/\s+/g, ' ').trim())];
   } else if (tool === 'read_page') {
     lines = [visible(args.url)];
+  } else if (tool === 'start_mcp_server') {
+    lines = args.lines.map(visible);
   } else {
     lines = visible(JSON.stringify(args, null, 1)).split('\n');
   }
@@ -243,7 +248,11 @@ export function approvalTitle(tool, args, change) {
       return ['Save this skill?', visible(args.name)];
     case 'remember':
       return ['Remember this?', args.scope === 'everywhere' || projectRootProblem ? 'In every project' : 'Only in this project'];
-    default:
-      return [`Allow ${toolLabel(tool, args, 40)}?`, ''];
+    case 'start_mcp_server':
+      return ['Start this MCP server?', `${visible(args.name)}, listed in ${visible(args.file)}. It runs with your permissions.`];
+    default: {
+      const [, server, name] = String(tool).match(/^mcp__(.+?)__(.+)$/) || [];
+      return [server ? `Let ${server} run ${name}?` : `Allow ${toolLabel(tool, args, 40)}?`, ''];
+    }
   }
 }

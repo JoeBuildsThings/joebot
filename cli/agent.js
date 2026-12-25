@@ -4,7 +4,7 @@ import path from 'path';
 import {fileURLToPath} from 'url';
 import models from '../server/config/models.js';
 import {generate, listModels} from '../server/ai/router.js';
-import {tools, executeTool, getToolDefinitions} from '../server/tools/index.js';
+import {executeTool, findTool, getToolDefinitions} from '../server/tools/index.js';
 import {totalTokens, trimHistory, truncateToolResult} from '../server/ai/context.js';
 import {diffLines} from './diff.js';
 import {toolLabel} from './describe.js';
@@ -310,7 +310,7 @@ class Agent {
           continue;
         }
 
-        const tool = tools[name];
+        const tool = findTool(name);
 
         // Models can call a tool they were not offered, so check again here.
         if (!tool || !offered.has(name)) {

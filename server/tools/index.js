@@ -7,6 +7,7 @@ import {searchWeb} from './websearch.js';
 import {needsAsking, readPage} from './webpage.js';
 import {addMemory, removeMemory, wouldSave} from '../ai/memory.js';
 import {readTasks} from '../ai/context.js';
+import {mcpTools} from '../mcp/index.js';
 import {getSkill, saveSkill} from '../ai/skills.js';
 
 export const tools = {
@@ -319,10 +320,15 @@ export const tools = {
   }
 };
 
+// JOEBOT's own tools and those of the MCP servers that are on.
+export const allTools = () => ({...tools, ...mcpTools()});
+
+export const findTool = name => tools[name] || mcpTools()[name];
+
 // readOnly leaves out every tool that changes anything, for plan mode. can
 // holds what the agent is able to do, and a tool that needs more is left out.
 export function getToolDefinitions({readOnly = false, can = {}} = {}) {
-  return Object.entries(tools).filter(([, tool]) => (!readOnly || tool.readOnly) && (!tool.needs || can[tool.needs])).map(([name, tool]) => ({
+  return Object.entries(allTools()).filter(([, tool]) => (!readOnly || tool.readOnly) && (!tool.needs || can[tool.needs])).map(([name, tool]) => ({
     type: 'function',
     function: {
       name,
@@ -333,7 +339,7 @@ export function getToolDefinitions({readOnly = false, can = {}} = {}) {
 }
 
 export async function executeTool(name, args = {}, context = {}) {
-  const tool = tools[name];
+  const tool = findTool(name);
 
   if (!tool) {
     throw new Error(`Unknown tool: ${name}`);

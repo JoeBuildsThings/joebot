@@ -57,6 +57,7 @@ export const COMMANDS = [
   ['/resume', 'Reopen a chat: /resume, or /resume 10012'],
   ['/new', 'Start a new chat'],
   ['/tools', 'List tools and approvals'],
+  ['/mcp', 'MCP servers: /mcp start name, /mcp stop name'],
   ['/permissions', 'List session approvals'],
   ['/revoke', 'Clear session approvals'],
   ['/memory', 'What it remembers: /memory forget 1'],
@@ -82,7 +83,6 @@ export const KEYS = [
   ['d', 'Show the full command or file']
 ];
 
-const SHORT_LABELS = {once: 'Yes', session: 'Session', deny: 'No'};
 
 export function formatTokens(count) {
   return count >= 1000 ? `${(count / 1000).toFixed(1)}k` : String(count);
@@ -626,7 +626,7 @@ function ApprovalBody({approval, showDetail, room}) {
   const command = approval.tool === 'run_command';
   const digits = String(shown.length).length;
   // One line on its own needs no number.
-  const numbered = !['remember', 'read_page'].includes(approval.tool);
+  const numbered = !['remember', 'read_page', 'start_mcp_server'].includes(approval.tool);
   const lead = i => (command ? (i ? '  ' : '$ ') : `${numbered ? `${String(i + 1).padStart(digits)} ` : ''}${g.bar} `);
   const size = lead(0).length;
   return (
@@ -658,7 +658,7 @@ export function ApprovalCard({approval, decisions, choice, showDetail}) {
     <Text>
       {decisions.map((decision, i) => (
         <Text key={decision} color={i === choice ? CYAN : undefined} bold={i === choice} dimColor={i !== choice}>
-          {`${i === choice ? g.prompt : ' '} ${i + 1} ${SHORT_LABELS[decision]}  `}
+          {`${i === choice ? g.prompt : ' '} ${i + 1} ${labels.short[decision]}  `}
         </Text>
       ))}
     </Text>

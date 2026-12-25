@@ -4,6 +4,8 @@ import {listSkills} from '../../server/ai/skills.js';
 import {ago, listSessions, loadSession, sameFolder, saveSession, sessionLine, shortPath} from '../sessions.js';
 import {sessionKey, decisionsFor} from '../approvals.js';
 import {addEvent, compactItem} from '../transcript.js';
+import {costNote, mcpCommand} from '../mcp.js';
+import {closeServers, listServers, onServerChange, startServers} from '../../server/mcp/index.js';
 import {checkCommand, listCommands, onCommandEnd} from '../../server/tools/shell.js';
 import endpoint from '../../server/config/endpoint.js';
 import fs from 'fs';
@@ -118,11 +120,52 @@ function App({saved, chat}) {
           return;
         }
         const name = command.replace(/\s+/g, ' ').slice(0, 80);
-        setItems(previous => [...previous, {id: `ended_${id}`, note: `Command ${id} ended with exit code ${exitCode}: ${name}`}]);
+        tell(`Command ${id} ended with exit code ${exitCode}: ${name}`);
         agentRef.current?.note(`Command ${id} in the background (${name}) ended with exit code ${exitCode}. check_command shows what it printed.`);
       }),
     []
   );
+
+  // Shows an approval card and returns once, session or deny. Without a key
+  // there is no yes for the session.
+  function showCard(request, key) {
+    return new Promise(resolve => {
+      resolver.current = {resolve};
+      approvalRef.current = {...request, key};
+      choiceRef.current = 0;
+      setChoice(0);
+      setShowDetail(false);
+      setApproval({...request, key});
+    });
+  }
+
+  function tell(note) {
+    setItems(previous => [...previous, {id: `note_${Date.now()}_${Math.random()}`, note}]);
+  }
+
+  // MCP servers start beside the chat, and only what needs the user is said.
+  useEffect(() => {
+    const told = new Set();
+    const forget = onServerChange(server => {
+      const note = server.state === 'failed' ? `MCP server ${server.name}: ${server.problem}` : server.state === 'on' ? costNote(server) : null;
+      if (note && !told.has(note)) {
+        told.add(note);
+        tell(note);
+      }
+    });
+    startServers()
+      .then(() => {
+        const waiting = listServers().filter(server => server.state === 'waiting').map(server => server.name);
+        if (waiting.length) {
+          tell(
+            `.mcp.json here names ${waiting.length === 1 ? 'an MCP server that has not run' : 'MCP servers that have not run'}: ${waiting.join(', ')}. ` +
+              `/mcp start ${waiting[0]} shows what it would run, and asks.`
+          );
+        }
+      })
+      .catch(error => tell(`MCP servers could not be started: ${error.message}`));
+    return forget;
+  }, []);
 
   // Shows a question and returns the answer, or null when it is closed.
   function ask(request) {
@@ -219,14 +262,11 @@ function App({saved, chat}) {
             if (key && session.current.has(key)) {
               return true;
             }
-            return new Promise(resolve => {
-              resolver.current = {resolve, key};
-              approvalRef.current = {...request, key};
-              choiceRef.current = 0;
-              setChoice(0);
-              setShowDetail(false);
-              setApproval({...request, key});
-            });
+            const decision = await showCard(request, key);
+            if (decision === 'session' && key) {
+              session.current.add(key);
+            }
+            return decision !== 'deny';
           }
         });
 
@@ -298,10 +338,7 @@ function App({saved, chat}) {
       return;
     }
     if (forked) {
-      setItems(previous => [
-        ...previous,
-        {id: `forked_${place.number}`, note: `Chat ${chat.number} is open in another window and changed there, so from here on this one is chat ${place.number}.`}
-      ]);
+      tell(`Chat ${chat.number} is open in another window and changed there, so from here on this one is chat ${place.number}.`);
     }
     Object.assign(chat, place);
   }
@@ -335,13 +372,7 @@ function App({saved, chat}) {
     approvalRef.current = null;
     setApproval(null);
     setShowDetail(false);
-    if (!pending) {
-      return;
-    }
-    if (decision === 'session' && pending.key) {
-      session.current.add(pending.key);
-    }
-    pending.resolve(decision !== 'deny');
+    pending?.resolve(decision);
   }
 
   const decisions = decisionsFor(approval?.key);
@@ -396,9 +427,9 @@ function App({saved, chat}) {
     flash('Press Ctrl+C again to quit.');
   }
 
-  function flash(text) {
+  function flash(text, ms = 2000) {
     setNotice(text);
-    setTimeout(() => setNotice(current => (current === text ? '' : current)), 2000);
+    setTimeout(() => setNotice(current => (current === text ? '' : current)), ms).unref();
   }
 
   function interrupt() {
@@ -796,7 +827,8 @@ function App({saved, chat}) {
             ([name, tool]) =>
               `${name.padEnd(16)} ${tool.asks || (tool.requiresApproval ? 'asks first' : 'runs without asking')}`
           );
-          let reply = rows.length ? rows.join('\n') : 'No tools are available.';
+          rows.push(...listServers().filter(server => server.state === 'on').map(server => `${server.name.padEnd(16)} ${server.count} tools over MCP, each asks first`));
+          let reply = rows.join('\n');
           if (command === '/permissions') {
             const allowed = [...session.current];
             reply += '\n\nApproved for this session:\n' + (allowed.length ? allowed.join('\n') : 'nothing yet');
@@ -805,6 +837,21 @@ function App({saved, chat}) {
         } catch (error) {
           say(command, `Could not load the tool list: ${error.message}`);
         }
+        return;
+
+      case '/mcp':
+        try {
+          say(
+            command,
+            await mcpCommand(arg, {
+              confirm: request => showCard(request, 'folder'),
+              onStart: name => flash(`Starting ${name}. The first time can take a minute.`, 60000)
+            })
+          );
+        } catch (error) {
+          say(command, error.message);
+        }
+        setNotice('');
         return;
 
       case '/revoke':
@@ -1030,5 +1077,7 @@ export async function run(saved) {
   await app.waitUntilExit();
   restoreTerminal();
   sayHowToReturn();
+  // Servers get a moment to finish, and are ended if they do not.
+  await Promise.race([closeServers(), new Promise(resolve => setTimeout(resolve, 1500))]);
   process.exit(0);
 }

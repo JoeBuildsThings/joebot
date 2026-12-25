@@ -30,4 +30,6 @@ test('yes for the session says what it covers, and a page covers its site alone'
   assert.equal(sessionKey(page('nonsense')), null);
   assert.match(labelsFor(page('https://a.example/x')).session, /a\.example/);
   assert.match(labelsFor({tool: 'run_command', arguments: {command: 'npm test'}}).session, /this exact command/);
+  assert.equal(labelsFor({tool: 'run_command', arguments: {}}).short.session, 'Session');
+  assert.equal(labelsFor({tool: 'start_mcp_server', arguments: {}}).short.session, 'Always here');
 });

@@ -1,3 +1,5 @@
+import {mcpTools} from '../server/mcp/index.js';
+
 // Session approvals: which tool calls may skip the approval card after the
 // user picks "yes, for this session". Keys are deliberately narrow.
 const CHAINING = /[;&|`<>\n]|\$\(/;
@@ -44,8 +46,14 @@ export function decisionsFor(key) {
   return key ? ['once', 'session', 'deny'] : ['once', 'deny'];
 }
 
-// What the choices on a card say. A yes for the session names what it covers.
+// What the choices on a card say, in full and for a narrow screen. A yes for
+// the session names what it covers.
 export function labelsFor({tool, arguments: args = {}}) {
-  const covered = tool === 'run_command' ? 'this exact command' : tool === 'read_page' ? `other pages on ${siteOf(args.url)}` : 'this tool';
-  return {once: 'Yes, this time', session: `Yes, and ${covered} for the rest of this session`, deny: 'No'};
+  const label = (session, short = 'Session') => ({once: 'Yes, this time', session, deny: 'No', short: {once: 'Yes', session: short, deny: 'No'}});
+  if (tool === 'start_mcp_server') {
+    return label('Yes, and whenever I work in this folder', 'Always here');
+  }
+  const mcp = mcpTools()[tool];
+  const covered = tool === 'run_command' ? 'this exact command' : tool === 'read_page' ? `other pages on ${siteOf(args.url)}` : mcp ? `${mcp.label} of ${mcp.server}` : 'this tool';
+  return label(`Yes, and ${covered} for the rest of this session`);
 }

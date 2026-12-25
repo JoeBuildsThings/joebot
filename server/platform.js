@@ -29,6 +29,10 @@ export const asciiOnly =
 
 export const homeDir = os.homedir();
 
+// What belongs to the person and not to one install: memory and MCP servers.
+// JOEBOT_DATA_DIR lets tests use a scratch folder instead of the real one.
+export const personalFolder = () => process.env.JOEBOT_DATA_DIR || path.join(homeDir, '.joebot');
+
 // Phone storage exists only on Termux after termux-setup-storage.
 export const storageLink = isTermux ? path.join(homeDir, 'storage', 'shared') : null;
 
