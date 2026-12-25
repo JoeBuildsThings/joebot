@@ -87,14 +87,41 @@ test('paid model ids are refused before any network call', async () => {
   await assert.rejects(openrouter.generate({models: ['x:free', 'openai/gpt-oss-120b'], messages: []}), /not a free model/);
 });
 
-test('a hung request times out with a plain message', async () => {
+test('when no model answers the message is plain, and each one was asked once', async () => {
   const calls = [];
   globalThis.fetch = hangingFetch(calls);
   await assert.rejects(
     generate({messages: [{role: 'user', content: 'hi'}]}),
     error => error.code === 'MODEL_FAILED' && /did not answer within/.test(error.message)
   );
-  assert.equal(calls.length, 1);
+  assert.equal(calls.length, listModels().length);
+});
+
+test('OpenRouter is asked again without the model that stayed silent', async () => {
+  const [first, ...rest] = listModels().map(item => item.model);
+  const calls = [];
+  const answer = okFetch(calls, {model: rest[0], choices: [{message: {content: 'hi'}}]});
+  let silent = true;
+  globalThis.fetch = (url, options) => {
+    if (silent) {
+      silent = false;
+      return hangingFetch([])(url, options);
+    }
+    return answer(url, options);
+  };
+  const result = await generate({messages: [{role: 'user', content: 'hi'}]});
+  assert.deepEqual(calls.map(call => call.body.models), [rest]);
+  assert.equal(result.skipped, first);
+});
+
+test('OpenRouter tries its list itself when a model is busy, so it is asked once', async () => {
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    return {ok: false, status: 503, headers: new Headers(), text: async () => '{"error":{"message":"no provider"}}'};
+  };
+  await assert.rejects(generate({messages: [{role: 'user', content: 'hi'}]}), /could not reach a model/);
+  assert.equal(calls, 1);
 });
 
 test('a user cancel stops at once', async () => {

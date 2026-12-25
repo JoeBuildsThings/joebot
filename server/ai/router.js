@@ -9,7 +9,10 @@ import {estimateTokens, fitMessages} from './context.js';
 import endpoint from '../config/endpoint.js';
 import * as chat from './providers/chat.js';
 
-const TIMEOUT_MS = Number(process.env.JOEBOT_TIMEOUT_MS) || 90000;
+// How long a model may stay silent. A timer cannot hold more than MAX_TIMER_MS.
+const MAX_TIMER_MS = 2147483647;
+const patience = Number(process.env.JOEBOT_TIMEOUT_MS);
+const TIMEOUT_MS = patience > 0 ? Math.min(patience, MAX_TIMER_MS) : 90000;
 // How often to try again when every model is busy. A failed try can count
 // against a free daily limit, so there are few of them.
 const RETRIES = /^\d+$/.test(process.env.JOEBOT_RETRIES || '') ? Math.min(5, Number(process.env.JOEBOT_RETRIES)) : 2;
@@ -49,6 +52,36 @@ function pause(ms, signal) {
     }, ms);
     signal?.addEventListener('abort', stop, {once: true});
   });
+}
+
+// Gives up on a model once nothing has arrived from it for TIMEOUT_MS. Every
+// piece starts the clock again, so a long answer is never cut off, only a
+// silent one. A keep alive comment is not a piece.
+async function listen(ask, signal) {
+  const silence = new AbortController();
+  let answering = false;
+  let clock;
+  const restart = () => {
+    clearTimeout(clock);
+    clock = setTimeout(() => silence.abort(), TIMEOUT_MS);
+  };
+  const onPiece = () => {
+    answering = true;
+    restart();
+  };
+  restart();
+  try {
+    return await ask({onPiece, signal: signal ? AbortSignal.any([signal, silence.signal]) : silence.signal});
+  } catch (error) {
+    if (!silence.signal.aborted || signal?.aborted) {
+      throw error;
+    }
+    const limit = `${Math.round(TIMEOUT_MS / 1000)} seconds`;
+    const what = answering ? `stopped in the middle of its answer and sent nothing more for ${limit}` : `did not answer within ${limit}`;
+    throw Object.assign(new Error(`${endpoint.name} ${what}. Try again, or raise JOEBOT_TIMEOUT_MS.`), {silent: true});
+  } finally {
+    clearTimeout(clock);
+  }
 }
 
 function runtimeBlock(list) {
@@ -121,50 +154,55 @@ export async function generate({
     throw abortError();
   }
 
-  let timeout;
-  let callSignal;
+  // Always asked for as a stream, even when nothing shows it, because that is
+  // the only way to tell a slow answer from a dead one.
   let streamed = false;
-  const wrapped = onText
-    ? chunk => {
-        streamed = true;
-        onText(chunk);
-      }
-    : undefined;
+  const show = chunk => {
+    streamed = true;
+    onText?.(chunk);
+  };
+  const takeBack = () => {
+    if (streamed) {
+      onReset?.();
+    }
+    streamed = false;
+  };
 
-  // OpenRouter moves down the list itself in one request. Any other service
-  // takes one model at a time, so JOEBOT moves down the list here.
+  // OpenRouter takes the whole list and moves down it itself when a model is
+  // busy. If nothing arrives at all, it is asked again without the first one.
+  // Any other service takes one model at a time.
   const ids = list.map(item => item.model);
-  const attempts = endpoint.openrouter ? [ids] : ids.map(id => [id]);
+  const attempts = ids.map((id, index) => (endpoint.openrouter ? ids.slice(index) : [id]));
 
   if (debug) {
     console.log(`[JOEBOT DEBUG] ${endpoint.name} models ${ids.join(', ')}`);
   }
 
-  // One pass over the models, with its own time limit.
+  // Waiting for a model that stayed silent costs the whole limit, so it is not
+  // asked a second time.
+  const silent = new Set();
+
+  // One pass over the models. Each one gets the whole time limit.
   async function attempt() {
-    timeout = AbortSignal.timeout(TIMEOUT_MS);
-    callSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
-    for (const [index, models] of attempts.entries()) {
+    const left = attempts.filter(models => !silent.has(models));
+    for (const models of left) {
       try {
-        const result = await chat.generate({
-          models,
-          messages: finalMessages,
-          tools,
-          toolChoice,
-          onText: wrapped,
-          signal: callSignal
-        });
+        const result = await listen(
+          ({onPiece, signal}) =>
+            chat.generate({models, messages: finalMessages, tools, toolChoice, onText: show, onPiece, signal}),
+          signal
+        );
         assertValidProviderResult(result, endpoint.name);
         return {result, asked: models[0]};
       } catch (error) {
-        const busy = [404, 408, 429].includes(error.status) || error.status >= 500;
-        if (!busy || index === attempts.length - 1 || callSignal.aborted) {
+        if (error.silent) {
+          silent.add(models);
+        }
+        const busy = !endpoint.openrouter && ([404, 408, 429].includes(error.status) || error.status >= 500);
+        if (!(error.silent || busy) || models === left.at(-1) || signal?.aborted) {
           throw error;
         }
-        if (streamed && onReset) {
-          onReset();
-        }
-        streamed = false;
+        takeBack();
       }
     }
   }
@@ -174,14 +212,11 @@ export async function generate({
       try {
         return await attempt();
       } catch (error) {
-        const wait = exact || callSignal.aborted ? null : retryWait(error, tries);
+        const wait = exact || error.silent || signal?.aborted ? null : retryWait(error, tries);
         if (wait === null) {
           throw error;
         }
-        if (streamed && onReset) {
-          onReset();
-        }
-        streamed = false;
+        takeBack();
         onWait?.({seconds: Math.max(1, Math.ceil(wait / 1000)), status: error.status});
         await pause(wait, signal);
       }
@@ -209,16 +244,11 @@ export async function generate({
     if (signal?.aborted) {
       throw abortError();
     }
-    if (streamed && onReset) {
-      onReset();
-    }
-    const message = timeout?.aborted
-      ? `${endpoint.name} did not answer within ${Math.round(TIMEOUT_MS / 1000)} seconds. Try again, or raise JOEBOT_TIMEOUT_MS.`
-      : String(error.message);
+    takeBack();
     if (debug) {
       console.log(`[JOEBOT DEBUG] ${endpoint.name} failed: ${error.message}`);
     }
-    const failure = new Error(message);
+    const failure = new Error(String(error.message));
     failure.code = 'MODEL_FAILED';
     failure.status = error.status;
     throw failure;

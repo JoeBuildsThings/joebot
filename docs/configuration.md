@@ -32,7 +32,7 @@ Pick a model that supports tool calling, or Joebot can chat but cannot read file
 | `JOEBOT_FALLBACKS` | Up to two more models, comma separated, tried when the first is busy. |
 | `JOEBOT_ALLOW_PAID` | OpenRouter only. Set to `1` to allow models that cost credit. |
 | `TAVILY_API_KEY` | Turns on web search. |
-| `JOEBOT_TIMEOUT_MS` | How long to wait for a reply. Default 90000. |
+| `JOEBOT_TIMEOUT_MS` | How long a model may stay silent before Joebot tries your next one. A reply that is still arriving is never cut off. Default 90000. |
 | `JOEBOT_RETRIES` | How often to try again when every model is busy. Default 2, up to 5, and `0` turns it off. |
 | `JOEBOT_MAX_STEPS` | Steps before it stops and asks whether to carry on. Default 20, up to 100. |
 | `JOEBOT_COMMAND_TIMEOUT_MS` | How long a shell command may run. Default 30000. |

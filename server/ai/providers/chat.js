@@ -174,7 +174,7 @@ async function send(url, options, endpoint) {
   }
 }
 
-async function readStream(response, onText, endpoint, asked) {
+async function readStream(response, onText, onPiece, endpoint, asked) {
   const decoder = new TextDecoder();
   const calls = [];
   const open = new Map();
@@ -205,6 +205,7 @@ async function readStream(response, onText, endpoint, asked) {
     if (event.error) {
       throw failure(Number(event.error.code) || 502, shorten(event.error.message), null, event.error.metadata, endpoint);
     }
+    onPiece?.();
     model = event.model || model;
     usage = event.usage || usage;
     finish = event.choices?.[0]?.finish_reason || finish;
@@ -276,7 +277,9 @@ function portable(messages, list, endpoint) {
   });
 }
 
-export async function generate({models, model, messages, tools, toolChoice, onText, signal, endpoint = configured}) {
+// onText gets the text of the answer as it arrives. onPiece is called for every
+// piece, reasoning and tool calls too, so the caller can tell slow from silent.
+export async function generate({models, model, messages, tools, toolChoice, onText, onPiece, signal, endpoint = configured}) {
   assertReady(endpoint);
   const list = models?.length ? models : [model];
 
@@ -332,7 +335,7 @@ export async function generate({models, model, messages, tools, toolChoice, onTe
   // Some services ignore stream and answer in one piece, so trust the reply.
   const whole = /application\/json/i.test(response.headers?.get?.('content-type') || '');
   if (stream && response.body && !whole) {
-    return readStream(response, onText, endpoint, list[0]);
+    return readStream(response, onText, onPiece, endpoint, list[0]);
   }
 
   const text = await response.text();
