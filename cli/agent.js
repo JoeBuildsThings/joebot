@@ -6,7 +6,7 @@ import models from '../server/config/models.js';
 import {generate, listModels} from '../server/ai/router.js';
 import {READ_RESULT_CHARS} from '../server/tools/filesystem.js';
 import {tools, executeTool, getToolDefinitions} from '../server/tools/index.js';
-import {fitMessages, totalTokens, truncateToolResult} from '../server/ai/context.js';
+import {totalTokens, trimHistory, truncateToolResult} from '../server/ai/context.js';
 import {diffLines} from './diff.js';
 import {cleanDashes} from '../server/ai/style.js';
 import {beginTurn} from '../server/tools/undo.js';
@@ -106,7 +106,7 @@ class Agent {
 
   trimHistory() {
     if (totalTokens(this.messages) > MAX_HISTORY_TOKENS) {
-      this.messages = fitMessages(this.messages, MAX_HISTORY_TOKENS);
+      this.messages = trimHistory(this.messages, MAX_HISTORY_TOKENS);
     }
   }
 

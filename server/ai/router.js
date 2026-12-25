@@ -145,7 +145,7 @@ export async function generate({
     throw new Error(`${prefer?.model} is not in the model list.`);
   }
   const systemPrompt = buildSystemPrompt(systemAddition, list, projectMemory);
-  const fixedTokens = estimateTokens(systemPrompt) + estimateTokens(JSON.stringify(tools || []));
+  const fixedTokens = estimateTokens(JSON.stringify([list, systemPrompt, tools, toolChoice]));
   const inputTokens = Math.min(...list.map(item => item.inputTokens || 30000));
   const budget = Math.max(500, inputTokens - fixedTokens);
   const finalMessages = [{role: 'system', content: systemPrompt}, ...fitMessages(messages, budget)];

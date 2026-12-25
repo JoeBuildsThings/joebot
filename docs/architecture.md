@@ -9,7 +9,7 @@
 ```
 
 1. Your message goes to the agent loop (`cli/agent.js`) with the tool definitions.
-2. The router (`server/ai/router.js`) builds the prompt, fits the history to the token budget, and sends one request with the model list.
+2. The router (`server/ai/router.js`) builds the prompt, fits the history to the token budget, and sends one request with the model list. When one long task outgrows the budget, its oldest steps are left out of the request and the model is told what they did.
 3. The first available model answers, streaming the reply back. A model that sends nothing for 90 seconds gives way to the next one. When all are busy, the router waits and tries again.
 4. If the model asks for a tool, Joebot runs it (after approval when needed) and sends the result back. The model's own reasoning goes back too, so it remembers why it asked. This repeats until there is a final answer, or 20 steps.
 
