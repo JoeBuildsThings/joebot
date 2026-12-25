@@ -18,3 +18,12 @@ test('a dash right after inline code keeps its separator', () => {
   assert.equal(cleanDashes('`getTools()` \u2013 returns tools'), '`getTools()`, returns tools');
   assert.equal(cleanDashes('\u2014 starts a line'), 'starts a line');
 });
+
+test('names that start with a dot keep the comma before them', () => {
+  for (const text of ['The folder holds one file, .mcp.json.', 'Ignore .env, .gitignore and node_modules.', 'a, b, ...', 'Really, ?']) {
+    assert.equal(cleanDashes(text), text);
+  }
+  assert.equal(cleanDashes('one file \u2014 .env'), 'one file, .env');
+  assert.equal(cleanDashes('gone \u2014.'), 'gone.');
+  assert.equal(cleanDashes('first, \u2014 second'), 'first, second');
+});
