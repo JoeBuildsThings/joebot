@@ -57,6 +57,7 @@ The free OpenRouter defaults are `nvidia/nemotron-3-ultra-550b-a55b:free`, then 
 * A project is a git repository, with all its subfolders and worktrees. Without git it is the folder you started Joebot in. In your home folder there is no project, so facts go to the list about you.
 * If you move or rename a project folder, Joebot sees a new project. To keep its memory, copy the old `MEMORY.md` into the folder `/memory` now shows.
 * About 4000 characters of each list are sent with a message, newest facts first. Older ones stay in the file, and `/memory` says when that happens.
+* Joebot shows you the exact words and asks before it saves one.
 * Text that looks like an API key or token is not saved.
 * The web page uses only the list about you.
 * Before version 1.2.0 there was one list for everything, in the Joebot folder. It moves to the list about you the first time memory is read.

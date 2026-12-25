@@ -56,7 +56,7 @@ And `npm start` opens a plain chat page at http://127.0.0.1:8765, for when you w
 
 ## What it asks before doing
 
-Reading and searching happen without asking. Writing a file or running a command stops and shows you exactly what will happen first. You can approve one command for the whole session, but file edits ask every time.
+Reading and searching happen without asking. Writing a file, running a command or saving a memory stops and shows you exactly what will happen first. You can approve one command for the whole session, but file edits and memories ask every time.
 
 It stays inside the folder you started it in. It will not open `.env`, `.ssh`, private keys or credential files, it hides your keys from the commands it runs, and if you start it in your home folder it turns the file tools off.
 

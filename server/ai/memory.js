@@ -161,7 +161,9 @@ export function getMemories(scope = 'everywhere') {
   return listMemories().find(list => list.scope === scope)?.facts || [];
 }
 
-export function addMemory(text, scope = 'project') {
+// Where a new fact would go, and whether a list that applies here already has
+// it. Throws when it cannot be saved.
+function placeFor(text, scope) {
   const fact = factIn(String(text ?? '').replace(/\s+/g, ' '));
   if (!fact) {
     throw new Error('There was nothing to remember.');
@@ -175,6 +177,20 @@ export function addMemory(text, scope = 'project') {
   const lists = listMemories();
   const place = lists.find(list => list.scope === scope) || lists[scope === 'everywhere' ? 0 : lists.length - 1];
   const known = [lists[0], place].find(list => list.facts.some(item => same(item, fact)));
+  return {fact, place, known};
+}
+
+// False when saving would fail or change nothing, so nobody is asked about it.
+export function wouldSave(text, scope) {
+  try {
+    return !placeFor(text, scope).known;
+  } catch {
+    return false;
+  }
+}
+
+export function addMemory(text, scope = 'project') {
+  const {fact, place, known} = placeFor(text, scope);
   if (known) {
     return {status: 'already_known', scope: known.scope, fact};
   }

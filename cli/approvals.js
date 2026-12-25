@@ -19,7 +19,7 @@ export function sessionKey(request) {
 
   // Each write carries different content, and approving one says nothing
   // about the next, so these always show the card.
-  if (tool === 'write_file' || tool === 'edit_file' || tool === 'save_skill') {
+  if (['write_file', 'edit_file', 'save_skill', 'remember'].includes(tool)) {
     return null;
   }
 
