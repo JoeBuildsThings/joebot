@@ -24,4 +24,9 @@ Start with `/doctor` inside Joebot. It checks Node, your keys, the folder and th
 | `JOEBOT could not start` | Run `npm ci` in the Joebot folder. |
 | `The install did not finish` | Joebot could not download what it needs. Check your connection, then start it again. |
 | `Could not add the joebot command` | npm may not write to its global folder. Install Node with [nvm](https://github.com/nvm-sh/nvm), or start Joebot with the `node` command that setup prints. |
+| `Open the link from your terminal` | The key in the link is new with every start of `joebot --web`. Open the newest link. |
+| `Chat 10012 works in` another folder | A chat stays with the project it is about. Run the line the message shows. |
+| `MCP server` and `did not start` | The message ends with what the server said. Run its command by hand to see the rest. The first start can need longer than a minute on a slow connection: raise `JOEBOT_MCP_START_MS`. |
+| `wants you to sign in` | Make a token at that service and put it under `headers`. See [MCP servers](mcp.md). |
+| `That page has no text in it` | The page is put together by JavaScript, which Joebot does not run. A browser MCP server can read it. |
 | `old_text was not found` | The model misquoted the file. It usually reads the file again and retries on its own. |

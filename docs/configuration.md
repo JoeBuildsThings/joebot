@@ -35,7 +35,8 @@ Pick a model that supports tool calling, or Joebot can chat but cannot read file
 | `JOEBOT_TIMEOUT_MS` | How long a model may stay silent before Joebot tries your next one. A reply that is still arriving is never cut off. Default 90000. |
 | `JOEBOT_RETRIES` | How often to try again when every model is busy. Default 2, up to 5, and `0` turns it off. |
 | `JOEBOT_MAX_STEPS` | Steps before it stops and asks whether to carry on. Default 20, up to 100. |
-| `JOEBOT_COMMAND_TIMEOUT_MS` | How long a shell command may run. Default 30000. |
+| `JOEBOT_COMMAND_TIMEOUT_MS` | How long Joebot waits for a shell command before it lets it carry on in the background. Default 30000. |
+| `JOEBOT_MCP_START_MS` | How long an [MCP server](mcp.md) has to start. Default 60000, because the first start can include a download. |
 | `JOEBOT_INPUT_TOKENS` | Largest prompt sent per request. Default 60000. Lower it for a small local model; raise it for a long context model. File reads and history grow with it. |
 | `JOEBOT_ASCII` | Set to `1` to force plain ASCII drawing. |
 
@@ -59,7 +60,6 @@ The free OpenRouter defaults are `nvidia/nemotron-3-ultra-550b-a55b:free`, then 
 * About 4000 characters of each list are sent with a message, newest facts first. Older ones stay in the file, and `/memory` says when that happens.
 * Joebot shows you the exact words and asks before it saves one.
 * Text that looks like an API key or token is not saved.
-* The web page uses only the list about you.
 * Before version 1.2.0 there was one list for everything, in the Joebot folder. It moves to the list about you the first time memory is read.
 
 ## OpenRouter free limits

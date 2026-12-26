@@ -2,7 +2,7 @@
 
 ## Project
 
-joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling agent. It works with any service that speaks the OpenAI chat format. The address and key come from server/config/endpoint.js and the model list from server/config/models.js. With no JOEBOT_BASE_URL it uses OpenRouter with free models. OpenRouter fails over between models itself; for other services server/ai/router.js does it.
+joebot: a personal terminal AI assistant, with a web page for the same agent. Node.js CLI and server, tool calling agent. It works with any service that speaks the OpenAI chat format. The address and key come from server/config/endpoint.js and the model list from server/config/models.js. With no JOEBOT_BASE_URL it uses OpenRouter with free models. OpenRouter fails over between models itself; for other services server/ai/router.js does it.
 
 ## Environment constraints
 
@@ -22,6 +22,9 @@ joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling a
 - server/ai/providers/chat.js must return {reply, toolCalls, raw, model, thinking, cutOff} or throw an Error whose message is ready to show the user.
 - Tool schemas are defined once in server/tools/index.js in OpenAI function calling format, which every supported service accepts as is.
 - Filesystem access is sandboxed. Do not widen file or shell access without an explicit instruction, and log the change in this file when it happens.
+- There are two screens and one agent. cli/tui/App.jsx draws the terminal and cli/desk.js feeds the web page. What a step or a card says goes in cli/describe.js, and what a chat keeps in cli/transcript.js, so that both say and save the same.
+- Only cli/sessions.js reads or writes saved chats. bin/joebot.js uses it before it enters a chat's folder, so it must not import server/platform.js, which fixes the project folder when it loads.
+- Every tool is described to the model in every message. Before adding one, check whether an existing tool can do it, and keep its description short.
 
 ## Known constraints in progress
 
@@ -36,6 +39,11 @@ joebot: a personal terminal AI assistant. Node.js CLI and server, tool calling a
 
 ## Change log
 
+- 2026-12-26: joebot --web runs the real agent on a page, at the owner's request. Before, the page could only chat. Whoever reaches the page can run commands, so it listens on 127.0.0.1, checks Host and Origin, and wants the key from the link the terminal prints. Every route under /api needs that key; add none that does not.
+- 2026-12-26: MCP servers, at the owner's request. They run with the user's permissions, outside the sandbox. A server a project names never starts before the user has seen exactly what it runs (fingerprint in server/mcp/config.js), and each call asks. What a server says about itself is not trusted. The protocol comes from @modelcontextprotocol/client, loaded only when there is a server.
+- 2026-12-26: A command that outlasts JOEBOT_COMMAND_TIMEOUT_MS moves to the background instead of being ended, and check_command follows it. All of them end with JOEBOT.
+- 2026-12-26: New tools read_page, explore, ask_user, update_tasks and check_command. read_page opens an address without asking only when the user typed it or a search returned it, letter for letter, because an address can carry data out. Keep the checks on private addresses at connect time.
+- 2026-12-26: Chats have numbers. joebot --session 10012 opens one in its own folder, --continue the last one here. Numbers are claimed by creating the file, so two JOEBOTs never share one, and none is used twice.
 - 2026-12-25: remember asks first, every time, and the card shows the exact words. A memory goes out with every later message, so nothing may save one without the user seeing it. It does not ask when nothing would be saved (wouldSave).
 - 2026-12-25: Every git command goes through git() in server/tools/git.js, which never starts a program from the folder's own settings. Use it for any new git command, with DIFF_OPTIONS and hasOwnFilters when files are compared. test/git.test.js holds the tricks it must resist.
 - 2026-12-25: A long task stays inside JOEBOT_INPUT_TOKENS. fitMessages in server/ai/context.js leaves out its oldest steps for one request, each whole: the call, its reasoning and its results. Saved history keeps them, so trimHistory must never drop a step.
