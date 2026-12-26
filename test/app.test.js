@@ -136,10 +136,10 @@ test('the checklist is on screen while the work goes on, and is one line afterwa
   let release;
   const held = new Promise(resolve => (release = resolve));
   const list = (first, second) => calls(call('update_tasks', {tasks: [{task: 'Read the code', status: first}, {task: 'Fix the total', status: second}]}));
-  steps(list('doing', 'waiting'), list('done', 'doing'), async () => (await held, list('done', 'done')), reply('All fixed.'));
+  steps(list('doing', 'waiting'), async () => (await held, list('done', 'doing')), reply('All fixed.'));
   const terminal = await openTerminal();
   await terminal.say('fix it');
-  const screen = await terminal.until(text => /✓ Read the code/.test(text) && /Fix the total/.test(text), 'the checklist');
+  const screen = await terminal.until(text => /Read the code/.test(text) && /Fix the total/.test(text), 'the checklist');
   assert.equal(screen.match(/Read the code/g).length, 1, screen);
   release();
   const after = await terminal.until('All fixed.');

@@ -4,7 +4,7 @@ import {listSkills} from '../../server/ai/skills.js';
 import {ago, listSessions, loadSession, sessionLine, shortPath, worksElsewhere} from '../sessions.js';
 import {QUIET_MS, sessionKey, decisionsFor} from '../approvals.js';
 import {COMMANDS, KEYS} from '../commands.js';
-import {addEvent, replyText, saveChat} from '../transcript.js';
+import {addEvent, closeChecklist, replyText, saveChat} from '../transcript.js';
 import {costNote, mcpCommand} from '../mcp.js';
 import {closeServers, listServers, onServerChange, startServers} from '../../server/mcp/index.js';
 import {checkCommand, listCommands, onCommandEnd} from '../../server/tools/shell.js';
@@ -979,6 +979,7 @@ function App({saved, chat, quietMs}) {
         model: result.model || previous.model
       }));
       reply = replyText(result);
+      events.current = closeChecklist(events.current, result);
     } catch (error) {
       reply = error.name === 'AbortError' ? 'Stopped.' : `Could not finish: ${error.message}`;
     } finally {

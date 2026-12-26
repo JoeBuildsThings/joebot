@@ -9,7 +9,7 @@ import {approvalLines, approvalTitle, changeWarning, detailOfEvent, stateOf, tar
 import {startRequest} from './mcp.js';
 import {reviewRequest} from './review.js';
 import {deleteSession, listSessions, loadSession, shortPath, worksElsewhere} from './sessions.js';
-import {addEvent, replyText, saveChat} from './transcript.js';
+import {addEvent, closeChecklist, replyText, saveChat} from './transcript.js';
 import {readTasks} from '../server/ai/context.js';
 import {isApproved, readServers} from '../server/mcp/config.js';
 import {listServers, onServerChange, startServer, stopServer} from '../server/mcp/index.js';
@@ -181,6 +181,7 @@ export function createDesk({quietMs = QUIET_MS} = {}) {
     }
     const result = await agent.ask(input, isReview ? {readOnly: true, said: ''} : {});
     job.meta = {provider: result.provider || job.meta.provider, model: result.model || job.meta.model};
+    job.steps = closeChecklist(job.steps, result);
     return replyText(result);
   }
 

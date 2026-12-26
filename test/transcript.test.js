@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {addEvent, compactItem} from '../cli/transcript.js';
+import {addEvent, closeChecklist, compactItem} from '../cli/transcript.js';
+import {detailOfEvent} from '../cli/describe.js';
 
 const read = path => ({tool: 'read_file', arguments: {path}});
 
@@ -19,6 +20,24 @@ test('adding a step leaves the earlier list alone, so a screen can compare them'
   const before = [{phase: 'requested', ...read('a.js')}];
   addEvent(before, {phase: 'completed', ...read('a.js'), result: {}});
   assert.equal(before[0].phase, 'requested');
+});
+
+test('the reply ends the last task of a checklist, and no other', () => {
+  const list = (...statuses) => {
+    const tasks = statuses.map((status, i) => ({task: `Step ${i}`, status}));
+    const done = statuses.filter(status => status === 'done').length;
+    return [{phase: 'completed', tool: 'update_tasks', arguments: {tasks}, result: {done, left: tasks.length - done}}, {phase: 'completed', ...read('a.js'), result: {}}];
+  };
+  const shown = steps => detailOfEvent(closeChecklist(steps)[0]);
+  assert.equal(shown(list('done', 'done', 'doing')), '3 of 3 done');
+  assert.equal(shown(list('doing')), '1 of 1 done');
+  assert.equal(shown(list('done', 'doing', 'waiting')), '1 of 3 done');
+  assert.equal(shown(list('done', 'doing', 'done')), '2 of 3 done', 'one in the middle was left out, not finished');
+  assert.equal(shown(list('done', 'waiting')), '1 of 2 done');
+  assert.equal(shown(list('done', 'done')), '2 of 2 done');
+  assert.equal(detailOfEvent(closeChecklist(list('done', 'doing'), {stopped: true})[0]), '1 of 2 done');
+  const none = [{phase: 'completed', ...read('a.js'), result: {}}];
+  assert.equal(closeChecklist(none), none);
 });
 
 test('a saved item keeps the outcome of a step and drops its long parts', () => {

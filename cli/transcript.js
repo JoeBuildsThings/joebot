@@ -3,6 +3,7 @@
 // they grow, saved chats hold them, and the web page shows the same ones.
 import {detailOfEvent, stateOf, targetOf} from './describe.js';
 import {saveSession} from './sessions.js';
+import {readTasks} from '../server/ai/context.js';
 
 const MAX_ARGUMENT_CHARS = 200;
 const UNFINISHED = 'JOEBOT closed before this was finished. Say continue, and it goes on from here.';
@@ -28,6 +29,21 @@ export function addEvent(steps, event) {
     return at < 0 ? steps : steps.with(at, {...steps[at], detail: event.detail});
   }
   return at < 0 ? [...steps, event] : steps.with(at, event);
+}
+
+// The reply is the end of the last task too, and models rarely spend another
+// request on saying so. Anything else left open stays open, and so does all of
+// it when the work was stopped or cut off.
+export function closeChecklist(steps, {stopped, notice} = {}) {
+  if (stopped || notice) {
+    return steps;
+  }
+  const at = steps.findLastIndex(step => step.tool === 'update_tasks');
+  const tasks = readTasks(steps[at]?.arguments);
+  if (tasks.at(-1)?.status !== 'doing' || tasks.slice(0, -1).some(({status}) => status !== 'done')) {
+    return steps;
+  }
+  return steps.with(at, {...steps[at], phase: 'completed', arguments: {tasks: tasks.map(task => ({...task, status: 'done'}))}, result: {done: tasks.length, left: 0}});
 }
 
 function shorten(args) {
