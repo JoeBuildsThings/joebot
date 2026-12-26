@@ -109,6 +109,43 @@ test('a chat is opened by its number from any folder, and carries on in its own'
   }
 });
 
+test('Ctrl+C on joebot --web says how to come back to the last chat', {skip: process.platform === 'win32' && 'a signal ends a program at once there'}, async () => {
+  const [data, shop] = [scratch(), scratch()];
+  const model = await startModel([reply('Done.')]);
+  const env = {...process.env, ...model.env, JOEBOT_DATA_DIR: data};
+  // Starts joebot --web, does what use says with its page, and presses Ctrl+C.
+  async function visit(args, use = () => {}) {
+    const child = spawn(process.execPath, [bin, '--web', ...args], {cwd: shop, env});
+    let out = '';
+    child.stdout.on('data', chunk => (out += chunk));
+    const ended = new Promise(resolve => child.on('close', resolve));
+    while (!out.includes('Ctrl+C ends it.')) {
+      await new Promise(resolve => setTimeout(resolve, 20));
+    }
+    const {origin, hash} = new URL(out.match(/http:\S+/)[0]);
+    const opened = out;
+    try {
+      await use((route, method, body) => fetch(origin + route, {method, headers: {'content-type': 'application/json', 'x-joebot-key': new URLSearchParams(hash.slice(1)).get('key')}, body: JSON.stringify(body)}));
+    } finally {
+      child.kill('SIGINT');
+    }
+    await ended;
+    return out.slice(opened.length).trim();
+  }
+  const say = async api => assert.equal((await api('/api/messages', 'POST', {message: 'hello', chat: null})).status, 202);
+
+  assert.equal(await visit([]), '', 'nothing was said, so there is nothing to resume');
+  assert.equal(await visit([], say), 'Resume this session with:\njoebot --web --session 10001');
+  assert.match(await visit(['--session', '10001']), /--session 10001/);
+  const deleted = await visit(['--session', '10001'], api => api('/api/chats/10001', 'DELETE'));
+  assert.equal(deleted, '', 'a deleted chat cannot be resumed');
+
+  await model.close();
+  for (const folder of [data, shop]) {
+    fs.rmSync(folder, {recursive: true, force: true});
+  }
+});
+
 test('an answer cannot steer the terminal it is printed on', async () => {
   const [data, cwd] = [scratch(), scratch()];
   const model = await startModel([reply('Read \x1b]52;c;ZXZpbA==\x07this\x1b[2J file.\n\tIndented.')]);

@@ -14,7 +14,7 @@ import express from 'express';
 
 import {createDesk, Refusal} from '../cli/desk.js';
 import {listTitle} from '../cli/memory.js';
-import {shortPath} from '../cli/sessions.js';
+import {howToResume, loadSession, shortPath} from '../cli/sessions.js';
 import {listModels} from './ai/router.js';
 import {clearMemories, getMemories, listMemories, removeMemory} from './ai/memory.js';
 import {closeServers, listServers, startServers} from './mcp/index.js';
@@ -59,8 +59,7 @@ function onlyWithKey(key) {
   };
 }
 
-function createApp(key, options) {
-  const desk = createDesk(options);
+function createApp(key, desk) {
   const app = express();
   app.disable('x-powered-by');
   app.use(onlyThisPage);
@@ -173,16 +172,19 @@ function createApp(key, options) {
   return app;
 }
 
-// Starts the page and returns {url, key, close}. Port 0 takes any free one.
+// Starts the page and returns {url, key, latest, close}. latest gives the
+// number of the chat last worked in. Port 0 takes any free port.
 export function listen({port = 0, ...options} = {}) {
   const key = crypto.randomBytes(16).toString('base64url');
-  const server = http.createServer(createApp(key, options));
+  const desk = createDesk(options);
+  const server = http.createServer(createApp(key, desk));
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, HOST, () => {
       startServers().catch(error => console.error(`[JOEBOT] MCP servers could not be started: ${error.message}`));
       resolve({
         key,
+        latest: desk.latest,
         // The part after # stays in the browser and is never sent anywhere.
         url: `http://${HOST}:${server.address().port}/#key=${key}`,
         async close() {
@@ -216,7 +218,12 @@ export async function serve(chat = null) {
   if (projectRootProblem) {
     console.log(`\n${projectRootProblem}`);
   }
-  const leave = async () => {
+  const leave = async signal => {
+    // With SIGHUP the terminal is gone, so nobody would read it.
+    const number = signal === 'SIGHUP' ? null : [page.latest(), chat?.number].find(number => number && loadSession(number));
+    if (number) {
+      console.log(`\n${howToResume(number, true)}`);
+    }
     await Promise.race([page.close(), new Promise(resolve => setTimeout(resolve, 1500))]);
     process.exit(0);
   };

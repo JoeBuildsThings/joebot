@@ -39,6 +39,7 @@ joebot: a personal terminal AI assistant, with a web page for the same agent. No
 
 ## Change log
 
+- 2026-12-26: A chat's number is shown when JOEBOT ends (howToResume in cli/sessions.js), not when a chat is opened, at the owner's request. Lists, /status and messages that name another chat still show numbers.
 - 2026-12-26: joebot --web runs the real agent on a page, at the owner's request. Before, the page could only chat. Whoever reaches the page can run commands, so it listens on 127.0.0.1, checks Host and Origin, and wants the key from the link the terminal prints. Every route under /api needs that key; add none that does not.
 - 2026-12-26: MCP servers, at the owner's request. They run with the user's permissions, outside the sandbox. A server a project names never starts before the user has seen exactly what it runs (fingerprint in server/mcp/config.js), and each call asks. What a server says about itself is not trusted. The protocol comes from @modelcontextprotocol/client, loaded only when there is a server.
 - 2026-12-26: A command that outlasts JOEBOT_COMMAND_TIMEOUT_MS moves to the background instead of being ended, and check_command follows it. All of them end with JOEBOT.

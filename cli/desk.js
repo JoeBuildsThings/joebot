@@ -74,6 +74,8 @@ export function createDesk({quietMs = QUIET_MS} = {}) {
   let undoable = null;
   // An answer that could not be saved, so the page can show it all the same.
   let unsaved = null;
+  // The chat last worked in, which is the one to come back to.
+  let latest = null;
 
   const emit = event => listeners.forEach(listener => listener(event));
   const changed = () => emit({type: 'view', ...view()});
@@ -151,8 +153,9 @@ export function createDesk({quietMs = QUIET_MS} = {}) {
     if (problem) {
       return problem;
     }
+    latest = job.place.number;
     if (forkedFrom) {
-      emit({type: 'note', text: `Chat ${forkedFrom} was changed in another window, so this one goes on as chat ${job.place.number}.`});
+      emit({type: 'note', text: 'This chat was changed in another window, so what you write here goes on as a chat of its own.'});
     }
     if (isNew || item || forkedFrom) {
       emit({type: 'chats'});
@@ -235,6 +238,7 @@ export function createDesk({quietMs = QUIET_MS} = {}) {
 
   return {
     view,
+    latest: () => latest,
 
     // Calls listener with every event from now on. Returns how to stop that.
     subscribe(listener) {

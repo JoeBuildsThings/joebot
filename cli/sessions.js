@@ -218,6 +218,10 @@ export function shortPath(target) {
   return target === home ? '~' : target.startsWith(home + path.sep) ? '~' + target.slice(home.length) : target;
 }
 
+// What JOEBOT says when it ends. A chat's number is shown then, and not when
+// the chat is opened. The command has its own line, so it is easy to copy.
+export const howToResume = (number, web = false) => `Resume this session with:\njoebot ${web ? '--web ' : ''}--session ${number}`;
+
 // One chat of a list. The folder is named only when it is not this one.
 export function sessionLine({number, title, updated, count, folder}) {
   const about = [ago(updated), `${count} ${count === 1 ? 'message' : 'messages'}`];
