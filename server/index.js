@@ -198,14 +198,19 @@ export function listen({port = 0, ...options} = {}) {
 // What joebot --web does: start on the usual port, or the next free one, and
 // say where the page is.
 export async function serve(chat = null) {
-  let page;
-  for (let port = PORT; !page; port++) {
+  let page = null;
+  const last = PORT + PORTS_TO_TRY - 1;
+  for (let port = PORT; !page && port <= last; port++) {
     page = await listen({port}).catch(error => {
-      if (error.code !== 'EADDRINUSE' || port >= PORT + PORTS_TO_TRY - 1) {
+      if (error.code !== 'EADDRINUSE') {
         throw error;
       }
       return null;
     });
+  }
+  if (!page) {
+    console.error(`Ports ${PORT} to ${last} are all in use. End another joebot --web with Ctrl+C, then try again.`);
+    process.exit(1);
   }
   console.log(`JOEBOT is working in ${shortPath(projectRoot)}. Open this link in a browser on this machine:\n\n${page.url}${chat ? `&chat=${chat.number}` : ''}\n\nThe link holds the key to this page, so keep it to yourself. Ctrl+C ends it.`);
   if (projectRootProblem) {

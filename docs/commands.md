@@ -41,7 +41,7 @@ Every key is on a normal keyboard and on a phone terminal's extra keys row.
 | `y`, `a`, `n`, `d` | On an approval card: yes once, yes for the session where that is offered, no, show details |
 | `1` to `4` | On a question: choose that answer. Or type your own |
 
-Pasted text keeps its lines and is never sent until you press `Enter`.
+Pasted text keeps its lines and is never sent until you press `Enter`. When a card opens while you are typing, the keys still go to your message. Pause for half a second, then answer the card.
 
 ## From the command line
 
