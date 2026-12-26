@@ -67,7 +67,7 @@ git diff | joebot -p "write a commit message for this"
 
 ## With other tools
 
-Joebot speaks MCP, so it can use a browser, a database or your GitHub issues through their own servers. List them in `.mcp.json`, the file Claude Code reads too. A server that comes with a project does not start until you have seen what it runs. Each one runs with your permissions, so add only those you trust. [How to add one](docs/mcp.md).
+Joebot speaks MCP, so it can use a browser, a database or your GitHub issues through their own servers. List them in `.mcp.json`, the file other coding agents read too. A server that comes with a project does not start until you have seen what it runs. Each one runs with your permissions, so add only those you trust. [How to add one](docs/mcp.md).
 
 ## What it asks before doing
 

@@ -11,7 +11,7 @@ List servers in either of these files.
 | `~/.joebot/mcp.json` | You, in every folder |
 | `.mcp.json` in the project | Everyone who works on that project |
 
-Both have the form Claude Code uses, so the entry in a server's own instructions usually works as it is. This one has a program on your machine and a service on the web:
+Both have the `mcpServers` form that most servers show in their own instructions, so an entry copied from there usually works as it is. This one has a program on your machine and a service on the web:
 
 ```json
 {
