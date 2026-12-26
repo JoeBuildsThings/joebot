@@ -54,7 +54,6 @@ function App({saved, chat, quietMs}) {
   const layout = useMemo(() => layoutFor(size.columns, size.rows), [size]);
   const [live, setLive] = useState(null);
   const [agent, setAgent] = useState(null);
-  const [loadError, setLoadError] = useState('');
   const [meta, setMeta] = useState(saved?.meta || NO_MODEL);
   const itemsRef = useRef(items);
   itemsRef.current = items;
@@ -95,6 +94,9 @@ function App({saved, chat, quietMs}) {
   const busyRef = useRef(false);
   const interrupted = useRef(false);
   const agentRef = useRef(null);
+  // The agent loads after the first picture is up, and what is typed before
+  // then waits for this promise of it.
+  const loading = useRef(null);
   const dirty = useRef(false);
 
   const matches = useMemo(
@@ -243,14 +245,8 @@ function App({saved, chat, quietMs}) {
   }
 
   useEffect(() => {
-    let mounted = true;
-
-    import('../agent.js')
+    loading.current = import('../agent.js')
       .then(module => {
-        if (!mounted) {
-          return;
-        }
-
         const Agent = module.default || module;
 
         const instance = new Agent({
@@ -296,16 +292,19 @@ function App({saved, chat, quietMs}) {
         instance.messages = saved?.messages || [];
         agentRef.current = instance;
         setAgent(instance);
-      })
-      .catch(error => {
-        setLoadError(error.message);
-        setAgent(null);
+        return instance;
       });
-
-    return () => {
-      mounted = false;
-    };
+    // Told when it is needed, by theAgent.
+    loading.current.catch(() => {});
   }, []);
+
+  async function theAgent() {
+    try {
+      return await loading.current;
+    } catch (error) {
+      throw new Error(`JOEBOT could not load its agent: ${error.message}. Run npm ci in the joebot folder, then start it again.`);
+    }
+  }
 
   useEffect(() => {
     if (!busy) {
@@ -606,12 +605,16 @@ function App({saved, chat, quietMs}) {
   }
 
   async function runCommand(command, arg = '') {
+    if (['/plan', '/go', '/new', '/clear', '/resume', '/model'].includes(command)) {
+      try {
+        await theAgent();
+      } catch (error) {
+        say(command, error.message);
+        return;
+      }
+    }
     switch (command) {
       case '/plan':
-        if (!agentRef.current) {
-          say(command, 'Still starting up. Try again in a second.');
-          return;
-        }
         if (['on', 'off'].includes(arg.toLowerCase()) || !arg) {
           const on = arg ? arg.toLowerCase() === 'on' : !agentRef.current.planMode;
           setPlanMode(on);
@@ -731,10 +734,6 @@ function App({saved, chat, quietMs}) {
           say(command, `${arg} is not a chat number. /chats lists them.`);
           return;
         }
-        if (!agentRef.current) {
-          say(command, 'Still starting up. Try again in a second.');
-          return;
-        }
         const session = loadSession(arg);
         if (!session) {
           say(command, `There is no chat ${arg}. /chats lists the ones you have.`);
@@ -752,10 +751,6 @@ function App({saved, chat, quietMs}) {
         const {listModels} = await import('../../server/ai/router.js');
         const list = listModels();
         const target = agentRef.current;
-        if (!target) {
-          say(command, 'Still starting up. Try again in a second.');
-          return;
-        }
         if (!arg) {
           const pinned = target.preferred;
           const order = pinned ? [pinned, ...list.filter(item => item.model !== pinned.model)] : list;
@@ -953,16 +948,6 @@ function App({saved, chat, quietMs}) {
   // shown is what the transcript prints, and said is what a web search uses,
   // when the model gets more than what was typed.
   async function send(text, {shown = text, said = text, readOnly = false} = {}) {
-    if (!agent) {
-      say(
-        shown,
-        loadError
-          ? `JOEBOT could not start its agent: ${loadError}. Fix that, then restart JOEBOT.`
-          : 'Still starting up. Try again in a second.'
-      );
-      return;
-    }
-
     const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     events.current = [];
     interrupted.current = false;
@@ -973,7 +958,8 @@ function App({saved, chat, quietMs}) {
 
     let reply = '';
     try {
-      const result = await agent.ask(text, {readOnly, said});
+      const target = await theAgent();
+      const result = interrupted.current ? {reply: 'Stopped.', stopped: true} : await target.ask(text, {readOnly, said});
       setMeta(previous => ({
         provider: result.provider || previous.provider,
         model: result.model || previous.model

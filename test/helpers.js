@@ -34,8 +34,9 @@ export async function startModel(script) {
 const KEYS = {enter: '\r', esc: '\x1b', up: '\x1b[A', down: '\x1b[B', tab: '\t', ctrlC: '\x03', ctrlA: '\x01'};
 
 // quietMs is how long the keys must rest before one answers a card. Tests press
-// faster than people, so they turn it off.
-export async function openTerminal(saved = null, {columns = 90, rows = 40, quietMs = 0} = {}) {
+// faster than people, so they turn it off. early is typed with the first
+// picture on the screen, when the rest of JOEBOT is still loading.
+export async function openTerminal(saved = null, {columns = 90, rows = 40, quietMs = 0, early = []} = {}) {
   let frame = '';
   const stdout = new Writable({
     write(chunk, encoding, done) {
@@ -43,6 +44,9 @@ export async function openTerminal(saved = null, {columns = 90, rows = 40, quiet
       // In debug mode every update is the whole screen in one piece.
       if (stripVTControlCharacters(text).trim()) {
         frame = text;
+        for (const keys of early.splice(0)) {
+          stdin.push(KEYS[keys] ?? keys);
+        }
       }
       done();
     }

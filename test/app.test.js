@@ -52,6 +52,20 @@ test('a chat is saved after its first reply, under a number the screen can name'
   terminal.close();
 });
 
+test('what is typed before the agent has loaded waits for it', async () => {
+  const terminal = await openTerminal(null, {early: ['first words', 'enter']});
+  await terminal.until('Answer to: first words');
+  terminal.close();
+
+  const number = saved();
+  const other = await openTerminal(loadSession(number), {early: ['/new', 'enter']});
+  await other.until(screen => !screen.includes('The total is fixed.'), 'an empty chat');
+  await other.say('fresh start');
+  await other.until('Answer to: fresh start');
+  assert.equal(model.bodies.at(-1).messages.filter(message => message.role !== 'system').length, 1, 'nothing of the old chat goes along');
+  other.close();
+});
+
 test('a chat opened by number shows what was said, and the model gets it too', async () => {
   const number = saved();
   const terminal = await openTerminal(loadSession(number));
