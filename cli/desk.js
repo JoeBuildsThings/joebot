@@ -3,9 +3,9 @@
 // told when it changes, so a page can be closed and opened again at any time.
 import {randomUUID} from 'crypto';
 import Agent from './agent.js';
-import {decisionsFor, labelsFor, sessionKey} from './approvals.js';
+import {QUIET_MS, decisionsFor, labelsFor, sessionKey} from './approvals.js';
 import {COMMANDS} from './commands.js';
-import {approvalLines, approvalTitle, detailOfEvent, stateOf, targetOf, toolParts, visible} from './describe.js';
+import {approvalLines, approvalTitle, changeWarning, detailOfEvent, stateOf, targetOf, toolParts, visible} from './describe.js';
 import {startRequest} from './mcp.js';
 import {reviewRequest} from './review.js';
 import {deleteSession, listSessions, loadSession, shortPath, worksElsewhere} from './sessions.js';
@@ -57,6 +57,7 @@ function viewCard({id, request, key}) {
     id,
     title,
     about,
+    warning: changeWarning(change),
     kind: diff ? 'diff' : tool === 'run_command' ? 'command' : 'text',
     rows: rows.slice(0, MAX_CARD_ROWS),
     hidden: Math.max(0, rows.length - MAX_CARD_ROWS),
@@ -64,7 +65,7 @@ function viewCard({id, request, key}) {
   };
 }
 
-export function createDesk() {
+export function createDesk({quietMs = QUIET_MS} = {}) {
   const listeners = new Set();
   // What the user said yes to until this page's server ends.
   const allowed = new Set();
@@ -124,7 +125,7 @@ export function createDesk() {
         return true;
       }
       const decision = await new Promise(resolve => {
-        job.card = {id: randomUUID(), request, key, resolve};
+        job.card = {id: randomUUID(), openedAt: Date.now(), request, key, resolve};
         changed();
       });
       if (decision === 'session') {
@@ -310,9 +311,12 @@ export function createDesk() {
     },
 
     decide(id, decision) {
-      const {key} = take('card', id);
+      const {key, openedAt} = take('card', id);
       if (!decisionsFor(key).includes(decision)) {
         throw new Refusal('That is not one of the choices on this card.', 400);
+      }
+      if (decision !== 'deny' && Date.now() - openedAt < quietMs) {
+        throw new Refusal('This card had only just opened when you pressed. Read it, then press again.');
       }
       close('card', decision);
     },

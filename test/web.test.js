@@ -115,6 +115,8 @@ test('a card shows every line it was given and offers only its own choices', () 
 
   const long = approvalCard({title: 'Run this command?', about: '', kind: 'command', rows: ['echo'], hidden: 12, choices: []}, () => {});
   assert.match(text(long), /12 more lines are not shown/);
+  const picture = approvalCard({title: 'Replace this file?', about: '', warning: 'This replaces a file that is not text.', kind: 'text', rows: ['x'], hidden: 0, choices: []}, () => {});
+  assert.match(text(picture), /not text/);
 });
 
 test('a question can be answered by a press, in words, or left to Joebot', () => {

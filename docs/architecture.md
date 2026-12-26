@@ -38,7 +38,7 @@ A chat is saved as one file with a number. The steps you saw and the messages th
 
 Joebot can run commands on your machine, so the defaults are strict.
 
-* **Approval card.** Typing "yes" in the chat does not approve anything; only a press on the card does. The card always shows the full command or file. "Yes for this session" covers only that exact command, that one site or that one MCP tool, and is never offered for chained commands. Every file write asks.
+* **Approval card.** Typing "yes" in the chat does not approve anything; only a press on the card does. The card always shows the full command or file. "Yes for this session" covers only that exact command, that one site or that one MCP tool, and is never offered for chained commands. Every file write asks. A yes in the first half second after a card opens does not count, so a word you were typing or a second tap cannot approve something you did not read.
 * **File sandbox.** Access is limited to the folder Joebot starts in, plus shared storage on Android. Paths are resolved through symlinks before they are checked, broken symlinks are refused, and files that usually hold secrets are always blocked: `.env` files, private keys, `.npmrc`, service account and credential files, `.ssh` and the like. So are `.git` and `node_modules`. The list is `server/tools/secrets.js`, and search and `/review` use it too. A sample such as `.env.example` is allowed.
 * **Exact changes.** The approval card shows the exact lines a file change adds and removes. If the file changes on disk before you answer, nothing is written.
 * **Plan mode and one shot mode.** The model is offered only tools that read, and a call to any other tool is refused.

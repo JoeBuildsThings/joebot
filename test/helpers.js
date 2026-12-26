@@ -31,9 +31,11 @@ export async function startModel(script) {
   return {env, bodies, close: () => new Promise(resolve => (server.closeAllConnections(), server.close(resolve)))};
 }
 
-const KEYS = {enter: '\r', esc: '\x1b', up: '\x1b[A', down: '\x1b[B', tab: '\t', ctrlC: '\x03'};
+const KEYS = {enter: '\r', esc: '\x1b', up: '\x1b[A', down: '\x1b[B', tab: '\t', ctrlC: '\x03', ctrlA: '\x01'};
 
-export async function openTerminal(saved = null, {columns = 90, rows = 40} = {}) {
+// quietMs is how long the keys must rest before one answers a card. Tests press
+// faster than people, so they turn it off.
+export async function openTerminal(saved = null, {columns = 90, rows = 40, quietMs = 0} = {}) {
   let frame = '';
   const stdout = new Writable({
     write(chunk, encoding, done) {
@@ -50,7 +52,7 @@ export async function openTerminal(saved = null, {columns = 90, rows = 40} = {})
   Object.assign(stdin, {isTTY: true, setRawMode: () => stdin, ref: () => stdin, unref: () => stdin});
 
   const {draw} = await import('../cli/tui/App.jsx');
-  const {app, chat} = draw(saved, {stdin, stdout, debug: true, interactive: true, patchConsole: false});
+  const {app, chat} = draw(saved, {quietMs, stdin, stdout, debug: true, interactive: true, patchConsole: false});
   const screen = () => stripVTControlCharacters(frame);
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 

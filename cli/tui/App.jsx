@@ -2,7 +2,7 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Box, Static, useApp, useInput, usePaste, useStdout, render} from 'ink';
 import {listSkills} from '../../server/ai/skills.js';
 import {ago, listSessions, loadSession, sessionLine, shortPath, worksElsewhere} from '../sessions.js';
-import {sessionKey, decisionsFor} from '../approvals.js';
+import {QUIET_MS, sessionKey, decisionsFor} from '../approvals.js';
 import {COMMANDS, KEYS} from '../commands.js';
 import {addEvent, replyText, saveChat} from '../transcript.js';
 import {costNote, mcpCommand} from '../mcp.js';
@@ -44,7 +44,7 @@ const reopened = session => [
 
 // saved is a chat to carry on with. chat is the one being written, which the
 // caller reads on exit to say how to open it again.
-function App({saved, chat}) {
+function App({saved, chat, quietMs}) {
   const {exit} = useApp();
   const {stdout} = useStdout();
 
@@ -82,6 +82,11 @@ function App({saved, chat}) {
   // The open question, with resolve to answer it. Kept in a ref for the same
   // reason as the approval.
   const questionRef = useRef(null);
+  // When a card opened, when a key last came, and whether the keys are an
+  // answer to it by now.
+  const openedAt = useRef(0);
+  const keyAt = useRef(0);
+  const answering = useRef(false);
   const bufRef = useRef('');
   const events = useRef([]);
   const session = useRef(new Set());
@@ -127,10 +132,25 @@ function App({saved, chat}) {
     []
   );
 
+  // Keys that come while a word is being typed belong to the message. After a
+  // pause they answer the card that is open, until it closes.
+  function isAnswer() {
+    const now = Date.now();
+    answering.current ||= now - Math.max(openedAt.current, keyAt.current) >= quietMs;
+    keyAt.current = now;
+    return answering.current;
+  }
+
+  function opened() {
+    openedAt.current = Date.now();
+    answering.current = false;
+  }
+
   // Shows an approval card and returns once, session or deny. Without a key
   // there is no yes for the session.
   function showCard(request, key) {
     return new Promise(resolve => {
+      opened();
       resolver.current = {resolve};
       approvalRef.current = {...request, key};
       choiceRef.current = 0;
@@ -171,6 +191,7 @@ function App({saved, chat}) {
   // Shows a question and returns the answer, or null when it is closed.
   function ask(request) {
     return new Promise(resolve => {
+      opened();
       questionRef.current = {...request, resolve};
       choiceRef.current = 0;
       setChoice(0);
@@ -376,20 +397,24 @@ function App({saved, chat}) {
   function handleApprovalKey(ch, key) {
     const options = decisionsFor(approvalRef.current?.key);
     const c = ch.toLowerCase();
-    if (key.upArrow) {
+    if (key.escape) {
+      answer('deny');
+    } else if (key.ctrl && c === 'c') {
+      answer('deny');
+      interrupt();
+    } else if (key.ctrl || key.meta) {
+      return;
+    } else if (key.upArrow) {
       moveChoice(-1);
     } else if (key.downArrow || key.tab) {
       moveChoice(1);
     } else if (key.return) {
       answer(options[choiceRef.current]);
-    } else if (key.ctrl && c === 'c') {
-      answer('deny');
-      interrupt();
     } else if (c === 'y' || c === '1') {
       answer('once');
     } else if ((c === 'a' || c === '2') && options.includes('session')) {
       answer('session');
-    } else if (c === 'n' || c === String(options.length) || key.escape) {
+    } else if (c === 'n' || c === String(options.length)) {
       answer('deny');
     } else if (c === 'd') {
       setShowDetail(value => !value);
@@ -429,12 +454,19 @@ function App({saved, chat}) {
   }
 
   useInput((ch, key) => {
-      if (approvalRef.current) {
+      const answers = isAnswer() || key.escape || (key.ctrl && ch === 'c');
+      if (approvalRef.current && answers) {
         handleApprovalKey(ch, key);
         return;
       }
-      if (questionRef.current && handleQuestionKey(ch, key)) {
+      if (questionRef.current && answers && handleQuestionKey(ch, key)) {
         return;
+      }
+      if (!answers && (approvalRef.current || questionRef.current)) {
+        flash('Typed into your message. Pause, then answer.', 3000);
+        if (key.return) {
+          return;
+        }
       }
 
       if (key.ctrl) {
@@ -686,7 +718,10 @@ function App({saved, chat}) {
             return;
           }
           const lines = list.map(sessionLine);
-          const answer = await ask({question: 'Which chat?', options: lines, numbered: false, own: 'Or type a chat number'});
+          const choosing = ask({question: 'Which chat?', options: lines, numbered: false, own: 'Or type a chat number'});
+          // The user opened this list, so the next key is meant for it.
+          answering.current = true;
+          const answer = await choosing;
           if (!answer) {
             return;
           }
@@ -1014,9 +1049,9 @@ function App({saved, chat}) {
 }
 
 // Puts the screen up. Tests pass a pretend terminal in streams.
-export function draw(saved = null, streams = {}) {
+export function draw(saved = null, {quietMs = QUIET_MS, ...streams} = {}) {
   const chat = {number: saved?.number, updated: saved?.updated, created: saved?.created || Date.now()};
-  return {chat, app: render(<App saved={saved} chat={chat} />, {exitOnCtrlC: false, ...streams})};
+  return {chat, app: render(<App saved={saved} chat={chat} quietMs={quietMs} />, {exitOnCtrlC: false, ...streams})};
 }
 
 export async function run(saved) {

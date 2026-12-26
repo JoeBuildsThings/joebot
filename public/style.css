@@ -1296,11 +1296,11 @@ dialog h3 {
   margin-top: 0.5rem;
 }
 
-/* Toasts */
+/* Toasts. At the top, because what can be pressed is at the bottom. */
 
 .toasts {
   position: fixed;
-  bottom: 7.5rem;
+  top: 1.25rem;
   left: 50%;
   z-index: 40;
   display: grid;
@@ -1366,6 +1366,10 @@ dialog h3 {
     height: 3.5rem;
     padding: 0 0.375rem;
     clip-path: none;
+  }
+
+  .toasts {
+    top: 4rem;
   }
 
   .place {
@@ -1482,10 +1486,6 @@ dialog h3 {
 
   .main:not(.home) .model {
     display: none;
-  }
-
-  .toasts {
-    bottom: 6.5rem;
   }
 }
 

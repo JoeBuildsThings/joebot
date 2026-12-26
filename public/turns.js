@@ -79,7 +79,7 @@ function diff(rows) {
 }
 
 // What Joebot wants to do. onDecide gets once, session or deny.
-export function approvalCard({title, about, kind, rows, hidden, choices}, onDecide) {
+export function approvalCard({title, about, warning, kind, rows, hidden, choices}, onDecide) {
   const body = kind === 'diff' ? diff(rows) : el('pre', {class: kind, tabindex: '0'}, el('code', {}, rows.join('\n')));
   const answers = choices.map(({decision, label}) =>
     button(label, {class: decision === 'once' ? 'yes' : 'plain'}, event => {
@@ -94,7 +94,9 @@ export function approvalCard({title, about, kind, rows, hidden, choices}, onDeci
     {class: 'card', 'aria-label': title},
     el('h3', {}, title),
     about ? el('p', {class: 'about'}, about) : '',
-    body,
+    warning ? el('p', {class: 'warning'}, warning) : '',
+    rows.length ? body : '',
+    el('p', {class: 'warning more', hidden: ''}, 'There is more below. Scroll to the end before you say yes.'),
     hidden ? el('p', {class: 'warning'}, `${hidden} more lines are not shown here. Say no if you want to see them first, and ask for a smaller change.`) : '',
     el('div', {class: 'answers'}, ...answers)
   );

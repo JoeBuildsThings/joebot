@@ -163,6 +163,56 @@ test('a page card names the site, and yes for the session covers that site only'
   terminal.close();
 });
 
+test('a word being typed when a card opens does not approve it', async () => {
+  let open;
+  const held = new Promise(resolve => (open = resolve));
+  steps(async () => (await held, calls(call('run_command', {command: 'node -e "0"'}))), question, reply('Done.'));
+  const terminal = await openTerminal(null, {quietMs: 400});
+  await terminal.say('go');
+  await terminal.press('s', 'a');
+  open();
+  for (let i = 0; i < 40 && !terminal.screen().includes('Run this command?'); i++) {
+    await terminal.press('y');
+  }
+  await terminal.press('y', 'a', '1', 'enter', 'y');
+  assert.match(terminal.screen(), /Run this command\?/, 'the card is still open');
+  assert.match(terminal.screen(), /say+a1y/, 'what was typed is in the message');
+  assert.match(terminal.screen(), /then answer/, 'and it says why nothing happened');
+
+  await new Promise(resolve => setTimeout(resolve, 450));
+  await terminal.press('down', 'up', 'enter');
+  await terminal.until('Which database should I use?');
+  await terminal.press('enter');
+  assert.match(terminal.screen(), /Which database should I use\?/, 'a message typed ahead is not sent as an answer');
+  await new Promise(resolve => setTimeout(resolve, 450));
+  await terminal.press('esc', 'esc');
+  await terminal.until('Done.');
+  terminal.close();
+});
+
+test('Ctrl and a letter are not an answer to a card, and Esc always says no', async () => {
+  steps(calls(call('run_command', {command: 'node -e "0"'})), reply('Not run.'));
+  const terminal = await openTerminal(null, {quietMs: 100000});
+  await terminal.say('go');
+  await terminal.until('Run this command?');
+  await terminal.press('ctrlA');
+  assert.match(terminal.screen(), /Run this command\?/);
+  await terminal.press('esc');
+  await terminal.until('Not run.');
+  assert.match(lastResult().error, /denied/);
+  terminal.close();
+
+  steps(calls(call('run_command', {command: 'node -e "0"'})), reply('Not run either.'));
+  const calm = await openTerminal();
+  await calm.say('go');
+  await calm.until('Run this command?');
+  await calm.press('ctrlA');
+  assert.match(calm.screen(), /Run this command\?/, 'Ctrl+A is not yes for the session');
+  await calm.press('n');
+  await calm.until('Not run either.');
+  calm.close();
+});
+
 test('commands in the background are counted, listed, stopped, and announced when they end', async () => {
   const node = code => `node -e "${code}"`;
   steps(

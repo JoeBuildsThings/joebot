@@ -1,5 +1,9 @@
 import {mcpTools} from '../server/mcp/index.js';
 
+// A card can open in the middle of a word or under a finger. A yes counts only
+// after this long without a key, so that nobody approves what they did not read.
+export const QUIET_MS = 500;
+
 // Session approvals: which tool calls may skip the approval card after the
 // user picks "yes, for this session". Keys are deliberately narrow.
 const CHAINING = /[;&|`<>\n]|\$\(/;

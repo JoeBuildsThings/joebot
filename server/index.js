@@ -59,8 +59,8 @@ function onlyWithKey(key) {
   };
 }
 
-function createApp(key) {
-  const desk = createDesk();
+function createApp(key, options) {
+  const desk = createDesk(options);
   const app = express();
   app.disable('x-powered-by');
   app.use(onlyThisPage);
@@ -174,9 +174,9 @@ function createApp(key) {
 }
 
 // Starts the page and returns {url, key, close}. Port 0 takes any free one.
-export function listen({port = 0} = {}) {
+export function listen({port = 0, ...options} = {}) {
   const key = crypto.randomBytes(16).toString('base64url');
-  const server = http.createServer(createApp(key));
+  const server = http.createServer(createApp(key, options));
   return new Promise((resolve, reject) => {
     server.once('error', reject);
     server.listen(port, HOST, () => {

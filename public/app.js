@@ -251,6 +251,17 @@ function drawLive() {
         ]
       : [])
   );
+  markLongCard();
+}
+
+// A long command could end in something you did not see, so the card says when
+// it holds more than it shows.
+function markLongCard() {
+  const note = document.querySelector('.card .more');
+  const box = note?.previousElementSibling;
+  if (box) {
+    note.hidden = box.scrollHeight <= box.clientHeight + 1;
+  }
 }
 
 // Words come in quickly, so they are drawn once for each frame at most.
@@ -331,9 +342,10 @@ function refreshComposer() {
 
 function resize() {
   const input = $('messageInput');
+  // First, because the hint in an empty box counts for its height too.
+  refreshComposer();
   input.style.height = 'auto';
   input.style.height = `${input.scrollHeight}px`;
-  refreshComposer();
 }
 
 function fill(text) {
@@ -358,6 +370,7 @@ async function act(route, body = {}) {
   } catch (error) {
     toast(error.message);
     drawLive();
+    keepUp(true);
     return null;
   }
 }
@@ -677,6 +690,7 @@ function wire() {
     starter.addEventListener('click', () => fill(starter.dataset.start));
   }
 
+  window.addEventListener('resize', markLongCard);
   $('newChat').addEventListener('click', startChat);
   $('newChatTop').addEventListener('click', startChat);
   $('openSidebar').addEventListener('click', openSidebar);

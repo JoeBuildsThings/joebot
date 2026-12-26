@@ -3,7 +3,7 @@ import {Box, Text} from 'ink';
 import fs from 'fs';
 import {g, wordmark} from './glyphs.js';
 import {editorRows} from './editor.js';
-import {approvalLines, approvalTitle, argsOf, clip, count, detailOfEvent, stateOf, targetOf, toolParts, visible} from '../describe.js';
+import {approvalLines, approvalTitle, argsOf, changeWarning, clip, count, detailOfEvent, stateOf, targetOf, toolParts, visible} from '../describe.js';
 import {labelsFor} from '../approvals.js';
 import {readTasks} from '../../server/ai/context.js';
 import {shortPath} from '../sessions.js';
@@ -562,8 +562,7 @@ function DiffBody({change, showDetail, room}) {
   const size = digits + 3;
   return (
     <Box flexDirection="column" marginY={1}>
-      {change.binary ? <Text color={WARN}>This replaces a file that is not text.</Text> : null}
-      {change.rows.length ? null : <Text dimColor>Only blank endings or line endings change.</Text>}
+      {changeWarning(change) ? <Text color={WARN}>{changeWarning(change)}</Text> : null}
       {shown.map((row, i) =>
         wrapRows(row.type === 'gap' ? g.ellipsis : visible(row.text), Math.max(8, room - size)).map((part, j) => (
           <Text key={`${i}.${j}`}>

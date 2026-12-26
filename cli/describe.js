@@ -250,6 +250,14 @@ export function approvalLines(tool, args, showAll) {
   return {shown, more: lines.length - shown.length};
 }
 
+// What the lines of a change cannot show, or an empty text.
+export function changeWarning(change) {
+  if (change?.binary) {
+    return 'This replaces a file that is not text.';
+  }
+  return change && !change.rows.length ? 'Only blank endings or line endings change.' : '';
+}
+
 export function approvalTitle(tool, args, change) {
   if (change) {
     return [

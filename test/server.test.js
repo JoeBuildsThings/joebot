@@ -17,7 +17,7 @@ Object.assign(process.env, model.env, {JOEBOT_DATA_DIR: data});
 process.chdir(folder);
 const {listen} = await import('../server/index.js');
 const {loadSession, saveSession} = await import('../cli/sessions.js');
-const {url, key, close} = await listen();
+const {url, key, close} = await listen({quietMs: 0});
 const base = new URL(url).origin;
 
 test.after(async () => {
@@ -238,6 +238,50 @@ test('a chat of another folder can be read here and not carried on', async () =>
   const refused = await say('go on', number);
   assert.equal(refused.status, 409);
   assert.match(refused.body.error, new RegExp(`joebot --web --session ${number}`));
+});
+
+test('a card says when it replaces a file that is not text, or changes only line ends', async () => {
+  fs.writeFileSync(file('logo.png'), Buffer.from([137, 80, 78, 71, 0, 1, 2]));
+  fs.writeFileSync(file('ends.txt'), 'a\r\nb\r\n');
+  steps(calls(call('write_file', {path: 'logo.png', content: 'text'})), calls(call('write_file', {path: 'ends.txt', content: 'a\nb\n'})), reply('Left alone.'));
+  const page = await openPage();
+  await say('replace them');
+  const picture = await page.until(view => view.live?.card, 'the first card');
+  assert.equal(picture.kind, 'text');
+  assert.match(picture.warning, /not text/);
+  await api('/api/decision', {body: {id: picture.id, decision: 'deny'}});
+  const ends = await page.until(view => view.live?.card?.id !== picture.id && view.live?.card, 'the second card');
+  assert.match(ends.warning, /line endings/);
+  await api('/api/decision', {body: {id: ends.id, decision: 'deny'}});
+  await page.idle();
+  page.close();
+});
+
+test('a press that comes before a card could be read does not approve it', async () => {
+  const {createDesk} = await import('../cli/desk.js');
+  const desk = createDesk({quietMs: 300});
+  const card = async () => {
+    for (;;) {
+      const {live} = desk.view();
+      if (live?.card) {
+        return live.card;
+      }
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+  };
+  steps(calls(call('run_command', {command: 'node -e "0"'})), calls(call('run_command', {command: 'node -e "1"'})), reply('Done.'));
+  desk.send('go');
+  const first = await card();
+  for (const decision of ['once', 'session']) {
+    assert.throws(() => desk.decide(first.id, decision), /only just opened/);
+  }
+  assert.equal(desk.view().live.card.id, first.id);
+  await new Promise(resolve => setTimeout(resolve, 320));
+  desk.decide(first.id, 'once');
+  const second = await card();
+  desk.decide(second.id, 'deny');
+  await new Promise(resolve => desk.subscribe(event => event.type === 'done' && resolve()));
+  assert.match(lastResult().error, /denied/);
 });
 
 test('undo puts back what the last message changed, once', async () => {
