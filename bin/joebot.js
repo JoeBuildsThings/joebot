@@ -75,7 +75,7 @@ async function listChats() {
   console.log(
     list.length
       ? `${list.map(sessionLine).join('\n')}\n\nOpen one with: joebot --session ${list[0].number}`
-      : 'No saved chats yet. Each chat saves after every reply.'
+      : 'No saved chats yet. Each one saves by itself as you go.'
   );
 }
 

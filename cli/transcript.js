@@ -1,7 +1,7 @@
 // A chat as people see it. Each message is one item: what was typed, the steps
 // taken for it with how each went, and the reply. The terminal draws items as
 // they grow, saved chats hold them, and the web page shows the same ones.
-import {detailOfEvent, targetOf} from './describe.js';
+import {detailOfEvent, stateOf, targetOf} from './describe.js';
 import {saveSession} from './sessions.js';
 
 const MAX_ARGUMENT_CHARS = 200;
@@ -39,25 +39,26 @@ function shorten(args) {
   );
 }
 
+function compactEvent(event) {
+  if (event.phase === 'note') {
+    return {phase: 'note', text: event.text};
+  }
+  // Read back later, a step that never got further than this did not finish.
+  const cut = stateOf(event) === 'running';
+  return {
+    phase: event.phase,
+    tool: event.tool,
+    target: String(targetOf(event) ?? '').slice(0, MAX_ARGUMENT_CHARS),
+    arguments: shorten(event.arguments),
+    detail: cut ? 'Not finished' : detailOfEvent(event),
+    state: cut ? 'failed' : stateOf(event)
+  };
+}
+
 // An item as it is saved: what each step did and how it went, not everything
 // it returned, which the chat's messages already hold.
 export function compactItem({id, input, reply, events = []}) {
-  return {
-    id,
-    input,
-    reply,
-    events: events.map(event =>
-      event.phase === 'note'
-        ? {phase: 'note', text: event.text}
-        : {
-            phase: event.phase,
-            tool: event.tool,
-            target: String(targetOf(event) ?? '').slice(0, MAX_ARGUMENT_CHARS),
-            arguments: shorten(event.arguments),
-            detail: detailOfEvent(event)
-          }
-    )
-  };
+  return {id, input, reply, events: events.map(compactEvent)};
 }
 
 // The reply as it is shown, with what went wrong said after it.

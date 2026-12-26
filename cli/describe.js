@@ -158,6 +158,9 @@ function summarize(event) {
       if (result.running) {
         return event.tool === 'run_command' ? 'Running in the background' : 'Still running';
       }
+      if (event.arguments?.stop === true) {
+        return 'Stopped';
+      }
       const code = result.exitCode ?? result.code ?? result.status;
       // A failure's reason is usually on stderr; prefer the line naming it.
       const errors = code ? String(result.stderr || '').split('\n').map(l => l.trim()).filter(Boolean) : [];
@@ -198,12 +201,21 @@ export function detailOfEvent(event) {
   return summarize(event);
 }
 
-// How a step stands: running, failed or done.
+// How a step stands: running, failed or done. A saved step says so itself, or
+// in a chat from before 1.4.0 only through its words.
 export function stateOf(event) {
-  if (/^(Denied$|Error|stopped early|exit (?!0\b))/.test(detailOfEvent(event))) {
-    return 'failed';
+  if (event.state) {
+    return event.state;
   }
-  return event.phase === 'requested' ? 'running' : 'done';
+  if (event.phase === 'requested') {
+    return 'running';
+  }
+  const {result, arguments: args} = event;
+  const failed =
+    result && typeof result === 'object'
+      ? Boolean(result.error) || (result.success === false && args?.stop !== true)
+      : /^(Denied$|Error: |stopped early|exit (?!0\b))/.test(detailOfEvent(event));
+  return event.phase === 'denied' || failed ? 'failed' : 'done';
 }
 
 // Control and text direction characters could make a command look like

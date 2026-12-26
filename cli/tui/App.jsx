@@ -650,7 +650,7 @@ function App({saved, chat}) {
           command,
           list.length
             ? `${list.map(sessionLine).join('\n')}\n\nReopen one with /resume and its number.`
-            : 'No saved chats yet. Each chat saves after every reply.'
+            : 'No saved chats yet. Each one saves by itself as you go.'
         );
         return;
       }
@@ -682,7 +682,7 @@ function App({saved, chat}) {
         if (!arg) {
           const list = listSessions(8);
           if (!list.length) {
-            say(command, 'No saved chats yet. Each chat saves after every reply.');
+            say(command, 'No saved chats yet. Each one saves by itself as you go.');
             return;
           }
           const lines = list.map(sessionLine);
@@ -797,7 +797,7 @@ function App({saved, chat}) {
       case '/status':
         say(
           command,
-          `Chat: ${chat.number || 'not saved yet, it saves after the first reply'}\n` +
+          `Chat: ${chat.number || 'none yet, it gets a number with your first message'}\n` +
             `Model: ${meta.model || 'none yet, send a message first'}\n` +
             `Service: ${endpoint.name}${endpoint.openrouter && !endpoint.allowPaid ? ', free models only' : ''}\n` +
             `Context: about ${formatTokens(agent?.getContextTokens?.() || 0)} tokens in ${agent?.getContextSize?.() || 0} messages. Older turns are trimmed automatically.`

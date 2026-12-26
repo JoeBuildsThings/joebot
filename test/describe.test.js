@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {detailOfEvent, targetOf, toolParts} from '../cli/describe.js';
+import {detailOfEvent, stateOf, targetOf, toolParts} from '../cli/describe.js';
 import {addEvent, compactItem} from '../cli/transcript.js';
 
 const done = (tool, args, result) => ({phase: 'completed', tool, arguments: args, result});
@@ -25,6 +25,31 @@ test('outcomes of the newer tools read as plain words', () => {
   assert.equal(detailOfEvent(done('explore', {task: 'x'}, {report: 'long', lookups: 1})), 'Reported back after 1 lookup');
   assert.equal(targetOf(done('check_command', {id: 1}, {command: 'npm start'})), 'npm start');
   assert.equal(targetOf({phase: 'requested', tool: 'check_command', arguments: {id: 1}}), 'command 1');
+});
+
+test('a step failed when it did, not when its words begin that way', () => {
+  const page = done('read_page', {url: 'https://a.example/x'}, {title: 'Error handling in Express', part: '1 of 1', text: 'x'});
+  const answer = done('ask_user', {question: 'Which?'}, {answer: 'Error messages first'});
+  const stopped = done('check_command', {id: 1, stop: true}, {id: 1, command: 'npm run dev', running: false, exitCode: 143, signal: 'SIGTERM', success: false, stdout: '', stderr: ''});
+  const failed = [
+    done('run_command', {command: 'npm test'}, {exitCode: 1, success: false, stdout: '', stderr: ''}),
+    done('read_file', {path: 'a'}, {error: 'There is no file a.'}),
+    {phase: 'denied', tool: 'run_command', arguments: {command: 'x'}}
+  ];
+  assert.deepEqual([page, answer, stopped, done('run_command', {command: 'ls'}, {exitCode: 0, success: true, stdout: '', stderr: ''})].map(stateOf), ['done', 'done', 'done', 'done']);
+  assert.equal(detailOfEvent(stopped), 'Stopped');
+  assert.deepEqual(failed.map(stateOf), ['failed', 'failed', 'failed']);
+  const saved = events => compactItem({id: '1', input: 'x', reply: 'y', events}).events;
+  assert.deepEqual(saved([page, answer, ...failed]).map(stateOf), ['done', 'done', 'failed', 'failed', 'failed']);
+  // Chats saved before a step kept its state have only the words.
+  assert.deepEqual(['exit 1, no', 'exit 0, ok', 'Error: no', 'Denied', '3 lines'].map(detail => stateOf({phase: 'completed', tool: 'run_command', detail})), ['failed', 'done', 'failed', 'failed', 'done']);
+});
+
+test('a step that was running when the terminal was killed is not shown as running for ever', () => {
+  const running = {phase: 'requested', tool: 'run_command', arguments: {command: 'npm test'}};
+  assert.equal(stateOf(running), 'running');
+  const [saved] = compactItem({id: '1', input: 'x', reply: 'y', events: [running]}).events;
+  assert.deepEqual([detailOfEvent(saved), stateOf(saved)], ['Not finished', 'failed']);
 });
 
 test('a helper shows what it is looking at, in one row that ends with its report', () => {
