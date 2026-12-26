@@ -167,13 +167,17 @@ async function open(server, prior, hear) {
     transport = new StdioClientTransport({command, args, env: {...childEnv(), ...server.env}, cwd: projectRoot, stderr: 'pipe'});
     transport.stderr.setEncoding('utf8').on('data', hear);
   }
+  // Windows starts a shell first, so that a program is missing comes later
+  // and only here, while the connection fails with something less clear.
+  let missing = null;
+  transport.onerror = error => (missing ||= error?.code === 'ENOENT' ? error : null);
   try {
     await client.connect(transport, {timeout: 2 * third, ...(prior ? {prior} : {})});
     const {tools} = await client.listTools({}, {timeout: third});
     return {client, tools, pid: transport.pid};
   } catch (error) {
     await client.close().catch(() => {});
-    throw error;
+    throw missing || error;
   }
 }
 
