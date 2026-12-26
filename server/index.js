@@ -17,7 +17,7 @@ import {listTitle} from '../cli/memory.js';
 import {shortPath} from '../cli/sessions.js';
 import {listModels} from './ai/router.js';
 import {clearMemories, getMemories, listMemories, removeMemory} from './ai/memory.js';
-import {closeServers, startServers} from './mcp/index.js';
+import {closeServers, listServers, startServers} from './mcp/index.js';
 import {projectRoot, projectRootProblem} from './platform.js';
 
 const HOST = '127.0.0.1';
@@ -72,7 +72,8 @@ function createApp(key) {
 
   app.get('/api/state', (request, response) => {
     const [first] = listModels();
-    response.json({version, folder: shortPath(projectRoot), problem: projectRootProblem, model: first?.model || null, provider: first?.provider || null});
+    const waiting = listServers().filter(({state}) => state === 'waiting').map(({name}) => name);
+    response.json({version, folder: shortPath(projectRoot), problem: projectRootProblem, waiting, model: first?.model || null, provider: first?.provider || null});
   });
 
   // One line of JSON for each event, for as long as the page is open.

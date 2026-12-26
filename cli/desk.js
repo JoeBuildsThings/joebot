@@ -4,8 +4,10 @@
 import {randomUUID} from 'crypto';
 import Agent from './agent.js';
 import {decisionsFor, labelsFor, sessionKey} from './approvals.js';
+import {COMMANDS} from './commands.js';
 import {approvalLines, approvalTitle, detailOfEvent, stateOf, targetOf, toolParts, visible} from './describe.js';
 import {startRequest} from './mcp.js';
+import {reviewRequest} from './review.js';
 import {deleteSession, listSessions, loadSession, shortPath, worksElsewhere} from './sessions.js';
 import {addEvent, replyText, saveChat} from './transcript.js';
 import {readTasks} from '../server/ai/context.js';
@@ -166,12 +168,25 @@ export function createDesk() {
     }
   }
 
+  // Answers the message. A review sends the changes along, and only looks.
+  async function answerMessage() {
+    const isReview = job.review !== null;
+    const input = isReview ? await reviewRequest(job.review) : job.input;
+    if (!input) {
+      return 'Nothing to review. There are no uncommitted changes here.';
+    }
+    if (job.stopped) {
+      return 'Stopped.';
+    }
+    const result = await agent.ask(input, isReview ? {readOnly: true, said: ''} : {});
+    job.meta = {provider: result.provider || job.meta.provider, model: result.model || job.meta.model};
+    return replyText(result);
+  }
+
   async function work() {
     let reply;
     try {
-      const result = await agent.ask(job.input);
-      job.meta = {provider: result.provider || job.meta.provider, model: result.model || job.meta.model};
-      reply = replyText(result);
+      reply = await answerMessage();
     } catch (error) {
       reply = `Could not finish: ${error.message}`;
     }
@@ -265,6 +280,11 @@ export function createDesk() {
       if (session && worksElsewhere(session)) {
         throw new Refusal(`This chat works in ${shortPath(session.folder)}. To carry on there, run: joebot --web --session ${session.number}`);
       }
+      const [, command, focus = ''] = text.match(/^(\/[a-z]+)(?:\s+([\s\S]+))?$/i) || [];
+      const isReview = command?.toLowerCase() === '/review';
+      if (!isReview && COMMANDS.some(([name]) => name === command?.toLowerCase())) {
+        throw new Refusal(`${command} works in the terminal. Here, use the buttons, or say in words what you want.`, 400);
+      }
       agent.messages = session?.messages || [];
       job = {
         id: randomUUID(),
@@ -272,6 +292,8 @@ export function createDesk() {
         items: session?.items || [],
         meta: session?.meta || {},
         input: text,
+        // What a review should look at most, or null when this is not one.
+        review: isReview ? focus : null,
         steps: [],
         text: '',
         card: null,
@@ -301,6 +323,9 @@ export function createDesk() {
     },
 
     stop() {
+      if (job) {
+        job.stopped = true;
+      }
       agent.abort();
       if (job?.card) {
         close('card', 'deny');

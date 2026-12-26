@@ -11,7 +11,7 @@
     "pretest": "node scripts/install.mjs",
     "models": "node scripts/models.mjs",
     "start": "node bin/joebot.js --web",
-    "dev": "node --watch server/index.js"
+    "dev": "node --watch bin/joebot.js --web"
   },
   "keywords": [
     "ai-assistant",

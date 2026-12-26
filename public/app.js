@@ -523,6 +523,7 @@ function serverRow({id, name, state: standing, problem, count, tokens: cost, ask
     event.currentTarget.textContent = label;
     await act(`/api/servers/${encodeURIComponent(id)}/start`, body);
     await loadBeside();
+    await loadState();
   };
   const stop = async () => {
     await act(`/api/servers/${encodeURIComponent(id)}/stop`);
@@ -560,6 +561,8 @@ async function loadBeside() {
       allowed ? button('Ask me again', {class: 'link'}, async () => (await act('/api/revoke'), loadBeside())) : '')
   );
 }
+
+const openBeside = () => openDialog('besideDialog', loadBeside);
 
 function drawBeside() {
   $('besideCount').textContent = state.running || '';
@@ -633,10 +636,14 @@ async function greet() {
 }
 
 async function loadState() {
-  const {folder, problem, model} = await api('/api/state');
+  const {folder, problem, waiting, model} = await api('/api/state');
   $('modelName').textContent = String(model || '').split('/').at(-1);
   $('modelName').title = model || '';
   $('homeNote').replaceChildren(...(problem ? [problem] : ['Working in ', el('code', {}, folder), '. Joebot asks before it changes a file or runs a command.']));
+  if (waiting.length) {
+    const what = waiting.length === 1 ? 'an MCP server that has' : 'MCP servers that have';
+    $('homeNote').append(` This project also lists ${what} not been started: ${waiting.join(', ')}. `, button('Look at it', {class: 'link'}, openBeside));
+  }
 }
 
 // ---------- Start ----------
@@ -692,7 +699,7 @@ function wire() {
     }
   });
   $('memoryButton').addEventListener('click', () => openDialog('memoryDialog', loadMemory));
-  $('besideButton').addEventListener('click', () => openDialog('besideDialog', loadBeside));
+  $('besideButton').addEventListener('click', openBeside);
   $('closeMemory').addEventListener('click', () => $('memoryDialog').close());
   $('closeBeside').addEventListener('click', () => $('besideDialog').close());
   for (const dialog of document.querySelectorAll('dialog')) {

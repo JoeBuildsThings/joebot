@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -283,11 +284,14 @@ test('servers are listed with what they would run, and start only as shown', asy
   const waiting = await list();
   assert.equal(waiting.state, 'waiting');
   assert.match(waiting.ask.lines[0], /mcpserver\.js/);
+  const named = async () => (await api('/api/state')).body.waiting;
+  assert.deepEqual(await named(), ['calc'], 'the start screen can say that it waits');
   assert.ok(waiting.ask.lines.includes('TOKEN=${MY_PAGE_TOKEN:-none}'));
   assert.equal((await api('/api/servers/calc/start', {body: {}})).status, 409);
   assert.equal((await api('/api/servers/calc/start', {body: {fingerprint: waiting.ask.fingerprint}})).status, 200);
   assert.equal((await list()).state, 'on');
   assert.equal((await list()).count, 10);
+  assert.deepEqual(await named(), []);
   assert.equal((await api('/api/servers/calc/stop', {body: {}})).status, 200);
   assert.equal((await list()).state, 'off');
   assert.equal((await api('/api/servers/nope/start', {body: {}})).status, 409);
@@ -355,6 +359,42 @@ test('the page can show and forget memory, for this project and for all of them'
   const {homeDir} = await import('../server/platform.js');
   assert.equal(listTitle({title: 'anything', folder: path.join(homeDir, 'shop')}), `Only in ${path.join('~', 'shop')}`);
   assert.equal(listTitle({title: 'anything', folder: `${homeDir}2`}), `Only in ${homeDir}2`, 'a folder next to the home folder keeps its whole name');
+});
+
+test('/review works as in the terminal, and the other commands say where they work', {skip: spawnSync('git', ['--version']).status !== 0 && 'needs git'}, async () => {
+  const page = await openPage();
+  const lastReply = async () => (await api(`/api/chats/${(await api('/api/chats')).body[0].number}`)).body.items.at(-1);
+  const git = (...args) => assert.equal(spawnSync('git', args, {cwd: folder}).status, 0, args.join(' '));
+  const before = model.bodies.length;
+  await say('/review');
+  await page.idle();
+  assert.match((await lastReply()).reply, /not a git repository/);
+  try {
+    git('init', '-q');
+    git('add', '-A');
+    fs.writeFileSync(file('price.js'), 'export const price = 1;\n');
+    git('add', 'price.js');
+    assert.equal(model.bodies.length, before);
+    await say('/review the prices');
+    await page.idle();
+    const {messages, tools} = model.bodies.at(-1);
+    assert.match(messages.at(-1).content, /^Review my uncommitted changes[\s\S]*Pay most attention to: the prices[\s\S]*\+export const price = 1;/);
+    assert.ok(tools.some(tool => tool.function.name === 'read_file') && !tools.some(tool => tool.function.name === 'edit_file'), 'a review only looks');
+    assert.equal((await lastReply()).input, '/review the prices');
+  } finally {
+    fs.rmSync(file('.git'), {recursive: true, force: true});
+  }
+
+  const asked = model.bodies.length;
+  for (const command of ['/plan add a dark mode', '/undo', '/MCP']) {
+    const refused = await say(command);
+    assert.equal(refused.status, 400, command);
+    assert.match(refused.body.error, /works in the terminal/);
+  }
+  assert.equal(model.bodies.length, asked);
+  assert.equal((await say('/login shows a blank page')).status, 202, 'an address of a site is not a command');
+  await page.idle();
+  page.close();
 });
 
 test('state names the folder, the model and the version', async () => {

@@ -3,6 +3,7 @@ import {Box, Static, useApp, useInput, usePaste, useStdout, render} from 'ink';
 import {listSkills} from '../../server/ai/skills.js';
 import {ago, listSessions, loadSession, sessionLine, shortPath, worksElsewhere} from '../sessions.js';
 import {sessionKey, decisionsFor} from '../approvals.js';
+import {COMMANDS, KEYS} from '../commands.js';
 import {addEvent, replyText, saveChat} from '../transcript.js';
 import {costNote, mcpCommand} from '../mcp.js';
 import {closeServers, listServers, onServerChange, startServers} from '../../server/mcp/index.js';
@@ -13,8 +14,6 @@ import {cleanPaste, continueLine, insert, lineEnd, lineStart, moveLine} from './
 import {platformName, asciiOnly, dumbTerminal, projectRootProblem} from '../../server/platform.js';
 
 import {
-  COMMANDS,
-  KEYS,
   LayoutContext,
   layoutFor,
   formatTokens,
