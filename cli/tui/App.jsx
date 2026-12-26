@@ -1,7 +1,7 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import {Box, Static, useApp, useInput, usePaste, useStdout, render} from 'ink';
 import {listSkills} from '../../server/ai/skills.js';
-import {ago, listSessions, loadSession, sessionLine, shortPath, worksElsewhere} from '../sessions.js';
+import {ago, howToResume, listSessions, loadSession, sessionLine, shortPath, worksElsewhere} from '../sessions.js';
 import {QUIET_MS, sessionKey, decisionsFor} from '../approvals.js';
 import {COMMANDS, KEYS} from '../commands.js';
 import {addEvent, closeChecklist, replyText, saveChat} from '../transcript.js';
@@ -35,11 +35,11 @@ const typingCommand = text => /^\/\S*$/.test(text);
 
 const CLEAR_SCREEN = '\x1b[2J\x1b[3J\x1b[H';
 
-// An old chat as the transcript shows it, with a line that names it.
+// An old chat as the transcript shows it, with a line where the new part starts.
 const reopened = session => [
   WELCOME,
   ...session.items,
-  {id: `opened_${session.number}`, note: `Chat ${session.number}, last used ${ago(session.updated)}.`}
+  {id: `opened_${session.number}`, note: `Last used ${ago(session.updated)}.`}
 ];
 
 // saved is a chat to carry on with. chat is the one being written, which the
@@ -1055,7 +1055,7 @@ export async function run(saved) {
   };
   const sayHowToReturn = () => {
     if (chat.number) {
-      console.log(`To carry on with this chat: joebot --session ${chat.number}`);
+      console.log(howToResume(chat.number));
     }
   };
   const crash = error => {

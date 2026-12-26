@@ -69,7 +69,8 @@ test('what is typed before the agent has loaded waits for it', async () => {
 test('a chat opened by number shows what was said, and the model gets it too', async () => {
   const number = saved();
   const terminal = await openTerminal(loadSession(number));
-  assert.match(terminal.screen(), /Fix the total[\s\S]*The total is fixed\.[\s\S]*Chat \d+/);
+  assert.match(terminal.screen(), /Fix the total[\s\S]*The total is fixed\.[\s\S]*Last used just now\./);
+  assert.ok(!terminal.screen().includes(number), 'the number is for leaving, not for opening');
   await terminal.say('and the tax?');
   await terminal.until('Answer to: and the tax?');
   assert.deepEqual(model.bodies.at(-1).messages.slice(-3).map(message => message.content), ['Fix the total', 'The total is fixed.', 'and the tax?']);
@@ -92,10 +93,11 @@ test('/chats lists numbers and /resume opens one, but not in the wrong folder', 
   await terminal.say('/resume 99999');
   await terminal.until('There is no chat 99999');
   await terminal.say(`/resume ${gone}`);
-  await terminal.until(`Chat ${gone}`);
+  await terminal.until(() => terminal.chat.number === gone);
   assert.equal(terminal.chat.number, gone);
   await terminal.say(`/resume ${here}`);
-  await terminal.until(`Chat ${here}`);
+  await terminal.until(() => terminal.chat.number === here);
+  assert.ok(!terminal.screen().includes(here), 'opening a chat does not show its number');
   assert.equal(terminal.chat.number, here);
   terminal.close();
 });

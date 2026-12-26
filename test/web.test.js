@@ -23,7 +23,7 @@ class Node {
 globalThis.document = {createElement: tag => new Node(tag), createElementNS: (space, tag) => new Node(tag), getElementById: () => null};
 const {markdown} = await import('../public/markdown.js');
 const {answerTurn, approvalCard, liveTurn, questionCard} = await import('../public/turns.js');
-const {nameIn} = await import('../public/app.js');
+const {chatItem, nameIn} = await import('../public/app.js');
 
 const render = source => markdown(source);
 
@@ -101,6 +101,11 @@ test('the greeting uses only the owner\'s name', () => {
 });
 
 const classes = nodes => nodes.flatMap(node => (node instanceof Node ? [node.className, ...classes(node.children)] : []));
+
+test('the list of chats names the folder of one from elsewhere, and no numbers', () => {
+  assert.equal(text(chatItem({number: 10012, title: 'Fix the total', folder: null})), 'Fix the total');
+  assert.equal(text(chatItem({number: 10013, title: 'Empty sitemap', folder: '~/blog'})), 'Empty sitemapin ~/blog');
+});
 
 test('a card shows every line it was given and offers only its own choices', () => {
   const decided = [];

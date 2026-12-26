@@ -266,14 +266,14 @@ button svg {
 }
 
 .chat-title,
-.chat-number {
+.chat-folder {
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.chat-number {
+.chat-folder {
   color: var(--quiet);
   font-size: 0.8125rem;
 }
@@ -302,6 +302,7 @@ button svg {
   .chat-delete {
     position: absolute;
     inset: 0 0 0 auto;
+    min-height: 0;
     opacity: 0;
   }
 
@@ -1140,7 +1141,6 @@ button svg {
   gap: 0.25rem;
 }
 
-.hint code,
 .command code {
   color: var(--code);
   font: 0.9375em var(--mono);
@@ -1383,12 +1383,6 @@ dialog h3 {
     font: 650 1.0625rem/1.4 var(--display);
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  .place p {
-    color: var(--quiet);
-    font-size: 0.8125rem;
-    line-height: 1.2;
   }
 
   .step {

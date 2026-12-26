@@ -46,7 +46,7 @@ $ joebot
 
 `/plan` makes it read and propose without touching anything. `/go` does what it proposed. `/undo` puts back the files from your last message, even if you closed the terminal in between. `/review` reads your uncommitted changes and looks for bugs. The rest are in [commands](docs/commands.md).
 
-Every chat has a number. When you quit, Joebot prints the line that opens it again, from any folder:
+When you quit, Joebot prints the line that opens the chat again, from any folder:
 
 ```bash
 joebot --session 10012   # that chat, in the folder it worked in

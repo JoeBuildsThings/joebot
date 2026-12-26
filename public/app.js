@@ -230,7 +230,6 @@ function drawChat() {
     $('elsewhereCommand').replaceChildren(el('code', {}, `joebot --web --session ${state.chat.number}`), copyButton(`joebot --web --session ${state.chat.number}`));
   }
   $('composer').hidden = Boolean(state.chat) && !state.chat.here;
-  $('composerHint').replaceChildren(...(state.chat ? [`Chat ${state.chat.number}. In a terminal: `, el('code', {}, `joebot --session ${state.chat.number}`)] : ['Joebot can make mistakes, so check what matters.']));
   drawTitle();
   resize();
 }
@@ -288,7 +287,6 @@ function drawStream() {
 function drawTitle() {
   const title = titleOf(state.chat);
   $('chatTitle').textContent = title;
-  $('chatNumber').textContent = state.chat ? `Chat ${state.chat.number}` : '';
   const asking = state.live?.card || state.live?.question;
   document.title = asking ? 'Joebot needs your answer' : state.chat ? `${title} | Joebot` : 'Joebot';
 }
@@ -429,11 +427,10 @@ function drawChats() {
   $('chatList').replaceChildren(...[...groups].flatMap(([name, chats]) => [el('h2', {}, name), el('ul', {}, ...chats.map(chatItem))]));
 }
 
-function chatItem(chat) {
+export function chatItem(chat) {
   const current = chat.number === state.chat?.number;
   const title = titleOf(chat);
-  const about = chat.folder ? `${chat.number} in ${chat.folder}` : String(chat.number);
-  const open = button([el('span', {class: 'chat-title'}, title), el('span', {class: 'chat-number'}, about)], {class: 'chat-open', title}, () => {
+  const open = button([el('span', {class: 'chat-title'}, title), ...(chat.folder ? [el('span', {class: 'chat-folder'}, `in ${chat.folder}`)] : [])], {class: 'chat-open', title}, () => {
     closeSidebar();
     openChat(chat.number);
   });

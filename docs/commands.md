@@ -60,7 +60,7 @@ Pasted text keeps its lines and is never sent until you press `Enter`. When a ca
 
 ## Chats and their numbers
 
-A chat gets its number with the first message and keeps it for good. A deleted number is never given out again. A chat is saved after every step, so a killed terminal loses little: open it again and say `continue`.
+A chat gets its number with the first message and keeps it for good. You see the number when you quit, in the line that opens the chat again, and not when you open one. `/status` shows it while you work, and `/chats` and `joebot --sessions` list them all. A deleted number is never given out again. A chat is saved after every step, so a killed terminal loses little: open it again and say `continue`.
 
 Each chat belongs to the folder it worked in, because the files it talks about are there. `joebot --session` goes to that folder by itself. When a chat is open in two windows and both go on, the second one becomes a chat of its own, so neither is lost.
 
@@ -92,4 +92,4 @@ Chats are kept in `data/sessions` inside the Joebot folder, one file each. `/new
 
 * The link holds a key that is new with every start. Without it the page shows nothing, so keep the link to yourself.
 * The page has buttons for undo, memory, MCP servers and background commands. `/review` works there too; the other commands are for the terminal.
-* You can close the page while Joebot works and open it again later. `Ctrl+C` in the terminal ends it.
+* You can close the page while Joebot works and open it again later. `Ctrl+C` in the terminal ends it and prints the line that opens the last chat again.
