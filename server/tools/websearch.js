@@ -1,5 +1,6 @@
 import {pickQuery, cachedSearch, rememberSearch} from './exactquery.js';
 import {holdsSecret} from './shell.js';
+import {noteAddresses} from './webpage.js';
 
 const MAX_RESULTS = 5;
 
@@ -46,6 +47,9 @@ export async function searchWeb(modelQuery) {
     url: item.url,
     snippet: item.content
   }));
+
+  // The model may open what a search returned without asking again.
+  noteAddresses(results.map(item => item.url).join(' '));
 
   const result = {
     query,

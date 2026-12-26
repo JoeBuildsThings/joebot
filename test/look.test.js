@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {wordmark} from '../cli/tui/glyphs.js';
-import {fitModel, fitStatus, hintFor, toolRow, visible} from '../cli/tui/components.jsx';
+import {fitModel, fitStatus, hintFor, toolRow} from '../cli/tui/components.jsx';
+import {visible} from '../cli/describe.js';
 
 test('the wordmark fits its terminal, from 40 columns up', () => {
   assert.equal(wordmark(99, 40, false).length, 5);
@@ -28,8 +29,8 @@ test('a long model id loses its suffix and vendor before its name is cut', () =>
 
 test('hints are shown whole or not at all', () => {
   for (const width of [39, 45, 59, 99]) {
-    for (const approval of [true, false]) {
-      const hint = hintFor(width, approval);
+    for (const kind of ['chat', 'approval', 'question']) {
+      const hint = hintFor(width, kind);
       assert.ok(hint && hint.length <= width);
     }
   }

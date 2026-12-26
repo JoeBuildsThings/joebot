@@ -1,11 +1,13 @@
 import React, {createContext, useContext, useEffect, useState} from 'react';
 import {Box, Text} from 'ink';
-import os from 'os';
 import fs from 'fs';
 import {g, wordmark} from './glyphs.js';
 import {editorRows} from './editor.js';
+import {approvalLines, approvalTitle, argsOf, changeWarning, clip, count, detailOfEvent, stateOf, targetOf, toolParts, visible} from '../describe.js';
+import {labelsFor} from '../approvals.js';
+import {readTasks} from '../../server/ai/context.js';
+import {shortPath} from '../sessions.js';
 import models from '../../server/config/models.js';
-import {projectRootProblem} from '../../server/platform.js';
 
 const VERSION = (() => {
   try {
@@ -41,111 +43,8 @@ export function useLayout() {
   return useContext(LayoutContext);
 }
 
-export const COMMANDS = [
-  ['/help', 'Show commands and keys'],
-  ['/model', 'List or reorder models'],
-  ['/plan', 'Plan first, change nothing: /plan add dark mode'],
-  ['/go', 'Carry out the plan'],
-  ['/undo', 'Put back the files changed last'],
-  ['/review', 'Look for bugs in uncommitted changes'],
-  ['/usage', 'Show free requests left today'],
-  ['/status', 'Show model and context size'],
-  ['/chats', 'List recent chats'],
-  ['/resume', 'Reopen a chat: /resume 1'],
-  ['/new', 'Start a new chat'],
-  ['/tools', 'List tools and approvals'],
-  ['/permissions', 'List session approvals'],
-  ['/revoke', 'Clear session approvals'],
-  ['/memory', 'What it remembers: /memory forget 1'],
-  ['/skills', 'List installed skills'],
-  ['/doctor', 'Check setup and keys'],
-  ['/clear', 'Clear screen, start fresh'],
-  ['/exit', 'Quit JOEBOT']
-];
-
-// Every key is on a normal keyboard and on the Termux extra keys row
-// (ESC, CTRL, TAB, arrows, HOME, END). Nothing needs a function key.
-export const KEYS = [
-  ['Enter', 'Send'],
-  ['\\ then Enter', 'Start a new line. Alt+Enter does too'],
-  ['Esc', 'Stop the reply, or clear the line'],
-  ['Ctrl+C', 'Cancel; press twice to quit'],
-  ['Up, Down', 'Move between lines, browse history or the / menu'],
-  ['Tab', 'Complete a / command'],
-  ['Home, End', 'Jump to line start or end'],
-  ['Ctrl+A, E', 'Jump to line start or end'],
-  ['Ctrl+U', 'Clear the line'],
-  ['y, a, n', 'Approve once, for the session, or deny'],
-  ['d', 'Show the full command or file']
-];
-
-export const APPROVAL_LABELS = {
-  once: 'Yes, this time',
-  session: 'Yes, for the rest of this session',
-  deny: 'No'
-};
-
-const SHORT_LABELS = {once: 'Yes', session: 'Session', deny: 'No'};
-
-export function clip(value, max) {
-  const text = String(value ?? '').replace(/\s+/g, ' ').trim();
-  return text.length > max ? text.slice(0, Math.max(1, max - g.ellipsis.length)) + g.ellipsis : text;
-}
-
-export function shortPath(target) {
-  const home = os.homedir();
-  return target === home ? '~' : target.startsWith(home + '/') ? '~' + target.slice(home.length) : target;
-}
-
-// 1 entry, 2 entries: summaries read as plain English.
-export function count(n, one, many = `${one}s`) {
-  return `${n} ${n === 1 ? one : many}`;
-}
-
 export function formatTokens(count) {
   return count >= 1000 ? `${(count / 1000).toFixed(1)}k` : String(count);
-}
-
-export function argsOf(request) {
-  return request?.arguments || request?.args || request?.input || {};
-}
-
-// What a tool call is doing, as a verb and the thing it acts on.
-export function toolParts(tool, args) {
-  const a = args || {};
-  switch (tool) {
-    case 'read_file':
-      return ['Read', a.path];
-    case 'list_files':
-      return ['List', a.path && a.path !== '.' ? a.path : 'this folder'];
-    case 'search_code':
-      return ['Search', a.query];
-    case 'find_files':
-      return ['Find', a.pattern];
-    case 'web_search':
-      return ['Web', a.query];
-    case 'write_file':
-      return ['Write', a.path];
-    case 'edit_file':
-      return ['Edit', a.path];
-    case 'run_command':
-      return ['Run', a.command];
-    case 'use_skill':
-      return ['Skill', a.name];
-    case 'save_skill':
-      return ['Save skill', a.name];
-    case 'remember':
-      return ['Remember', a.fact];
-    case 'forget':
-      return ['Forget', a.fact];
-    default:
-      return [String(tool || 'Tool'), ''];
-  }
-}
-
-export function toolLabel(tool, args, max = 50) {
-  const [verb, target] = toolParts(tool, args);
-  return clip([verb, target].filter(Boolean).join(' '), max);
 }
 
 // Blend from ACCENT to CYAN, t from 0 to 1.
@@ -284,109 +183,6 @@ export function Band({text, max}) {
   );
 }
 
-function firstList(result) {
-  if (Array.isArray(result)) {
-    return result;
-  }
-  if (result && typeof result === 'object') {
-    for (const value of Object.values(result)) {
-      if (Array.isArray(value)) {
-        return value;
-      }
-    }
-  }
-  return null;
-}
-
-function textOf(result) {
-  if (typeof result === 'string') {
-    return result;
-  }
-  if (result && typeof result === 'object') {
-    for (const key of ['content', 'text', 'stdout', 'output']) {
-      if (typeof result[key] === 'string') {
-        return result[key];
-      }
-    }
-  }
-  return '';
-}
-
-// read_file puts a range note above the lines, so count numbered lines only.
-function readSize(text) {
-  const numbered = (text.match(/^\d+: /gm) || []).length;
-  return count(numbered || text.split('\n').length, 'line');
-}
-
-function changeCounts(added, removed) {
-  return [added && `${added} added`, removed && `${removed} removed`].filter(Boolean).join(', ') || 'Written';
-}
-
-function summarize(event) {
-  const result = event.result;
-  if (result == null) {
-    return 'Done';
-  }
-  const list = firstList(result);
-  const text = textOf(result);
-  switch (event.tool) {
-    case 'read_file':
-      return text ? readSize(text) : 'Read';
-    case 'list_files':
-      return list ? count(list.length, 'entry', 'entries') : 'Listed';
-    case 'search_code':
-      return list ? count(result.total ?? list.length, 'match', 'matches') : 'Searched';
-    case 'find_files':
-      return list ? count(result.total ?? list.length, 'file') : 'Searched';
-    case 'web_search':
-      return list ? count(list.length, 'result') : 'Searched';
-    case 'write_file':
-    case 'edit_file':
-      if (result.linesAdded === undefined) {
-        return 'Written';
-      }
-      return !result.bytesWritten && result.status ? 'No change needed' : changeCounts(result.linesAdded, result.linesRemoved);
-    case 'run_command': {
-      const code = result.exitCode ?? result.code ?? result.status;
-      // A failure's reason is usually on stderr; prefer the line naming it.
-      const errors = code ? String(result.stderr || '').split('\n').map(l => l.trim()).filter(Boolean) : [];
-      const line = errors.find(l => /error/i.test(l)) || errors[0] || text.trim().split('\n')[0] || '';
-      const outcome = code != null ? `exit ${code}` : result.success === false ? 'stopped early' : 'Done';
-      return [outcome, clip(line, 50)]
-        .filter(Boolean)
-        .join(` ${g.sep} `);
-    }
-    case 'use_skill':
-      return 'Skill loaded';
-    case 'save_skill':
-      return 'Skill saved';
-    case 'remember':
-      return result.status === 'already_known' ? 'Already known' : result.scope === 'project' ? 'Saved for this project' : 'Saved for every project';
-    case 'forget':
-      return 'Forgotten';
-    default:
-      return text ? clip(text, 70) : clip(JSON.stringify(result), 70);
-  }
-}
-
-export function detailOfEvent(event) {
-  if (event.detail) {
-    return event.detail;
-  }
-  const result = event.result;
-  const errorText = result && typeof result === 'object' && result.error ? String(result.error) : '';
-  if (event.phase === 'denied') {
-    return 'Denied';
-  }
-  if (errorText) {
-    return `Error: ${clip(errorText, 70)}`;
-  }
-  if (event.phase === 'requested') {
-    return 'Running';
-  }
-  return summarize(event);
-}
-
 const VERB = 7;
 const TOOL_WIDTH = 72;
 
@@ -394,12 +190,12 @@ const TOOL_WIDTH = 72;
 // verb, the target, and the outcome on the right. When the outcome does not
 // fit beside the target it goes on its own line underneath.
 export function toolRow(event, width) {
-  const [verb, asked] = toolParts(event.tool, event.arguments);
-  // A web search may use the user's words instead of the model's.
-  const target = event.tool === 'web_search' ? event.result?.query || asked : asked;
+  const [verb] = toolParts(event.tool, event.arguments);
+  const target = targetOf(event);
   const detail = detailOfEvent(event);
-  const failed = detail === 'Denied' || /^(Error|stopped early|exit (?!0\b))/.test(detail);
-  const running = event.phase === 'requested' && detail === 'Running';
+  const state = stateOf(event);
+  const failed = state === 'failed';
+  const running = state === 'running';
   const room = Math.min(width, TOOL_WIDTH) - 4;
   const name = verb.padEnd(VERB);
   const what = clip(target, Math.max(6, width - 4 - name.length - 1));
@@ -618,6 +414,17 @@ function Reply({text}) {
   );
 }
 
+// A line from JOEBOT itself, not from the model.
+export function Note({text}) {
+  const {width} = useLayout();
+  return (
+    <Box marginBottom={1}>
+      <Text dimColor>{`${g.note} `}</Text>
+      <Prose text={text} width={width - 2} />
+    </Box>
+  );
+}
+
 export function Message({item}) {
   const events = item.events || [];
   return (
@@ -674,10 +481,39 @@ function wrapRows(text, width) {
   return rows;
 }
 
+// The part of the checklist that fits: all of it, or the lines around the one
+// being done, or on a very short screen that one alone.
+export function checklistView(tasks, room) {
+  const doing = Math.max(0, tasks.findIndex(task => task.status !== 'done'));
+  const size = Math.max(1, Math.min(tasks.length, room));
+  const from = Math.min(Math.max(0, doing - Math.floor(size / 3)), tasks.length - size);
+  return {shown: tasks.slice(from, from + size), hidden: tasks.length - size};
+}
+
+const TASK_MARKS = {done: g.ok, doing: g.prompt, waiting: g.run};
+
+function Checklist({tasks, room}) {
+  const {width} = useLayout();
+  const {shown, hidden} = checklistView(tasks, room);
+  return (
+    <Box flexDirection="column" marginY={room > 3 ? 1 : 0}>
+      {shown.map(({task, status}, i) => (
+        <Text key={i} dimColor={status !== 'doing'} color={status === 'doing' ? CYAN : undefined}>
+          {`  ${TASK_MARKS[status]} ${clip(visible(task), width - 5)}`}
+        </Text>
+      ))}
+      {hidden ? <Text dimColor>{`    ${tasks.filter(task => task.status === 'done').length} of ${tasks.length} done`}</Text> : null}
+    </Box>
+  );
+}
+
 export function Live({item, paused, text}) {
   const {width, rows: screen} = useLayout();
-  const avail = Math.max(4, screen - 9);
-  const events = item.events || [];
+  const steps = item.events || [];
+  const tasks = paused ? [] : readTasks(steps.findLast(event => event.tool === 'update_tasks')?.arguments);
+  const taskRoom = Math.max(1, Math.floor((screen - 9) / 3));
+  const events = steps.filter(event => event.tool !== 'update_tasks');
+  const avail = Math.max(4, screen - 9 - (tasks.length ? Math.min(tasks.length, taskRoom) + 2 : 0));
   const showTools = paused || avail < 9 ? 0 : Math.min(events.length, avail >= 20 ? 4 : 2);
   const budget = paused ? 0 : Math.max(0, Math.min(14, avail - 2 - showTools * 2));
   const w = Math.max(10, width - 3);
@@ -700,6 +536,7 @@ export function Live({item, paused, text}) {
       {shown.map((event, i) => (
         <ToolLine key={i} event={event} />
       ))}
+      {tasks.length ? <Checklist tasks={tasks} room={taskRoom} /> : null}
       {tail.map((r, i) => (
         <Text key={i} color={r.code ? CODE_COLOR : undefined}>
           {'  ' + r.row}
@@ -708,36 +545,6 @@ export function Live({item, paused, text}) {
       {paused ? null : <Working label={events.length ? 'Working' : 'Thinking'} />}
     </Box>
   );
-}
-
-const PREVIEW_LINES = 15;
-
-// Control and text direction characters could make a command look like
-// something else on the card, so they are shown as a plain question mark.
-const HIDDEN = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u200b-\u200f\u202a-\u202e\u2066-\u2069]/g;
-
-export function visible(text) {
-  return String(text ?? '').replace(/\r\n/g, '\n').replace(/\t/g, '  ').replace(HIDDEN, '?');
-}
-
-// What the user is approving. Shell commands are always shown in full up to
-// PREVIEW_LINES, with a count of anything beyond, so nothing is hidden.
-function approvalLines(tool, args, showAll) {
-  let lines;
-  if (tool === 'run_command') {
-    lines = visible(args.command).split('\n');
-  } else if (tool === 'write_file') {
-    // One final newline ends the last line, it does not start another.
-    lines = visible(args.content).replace(/\n$/, '').split('\n');
-  } else if (tool === 'remember') {
-    // Saved as one line, so shown as one.
-    lines = [visible(String(args.fact ?? '').replace(/\s+/g, ' ').trim())];
-  } else {
-    lines = visible(JSON.stringify(args, null, 1)).split('\n');
-  }
-  const limit = showAll ? lines.length : tool === 'write_file' ? 7 : PREVIEW_LINES;
-  const shown = lines.slice(0, limit);
-  return {shown, more: lines.length - shown.length};
 }
 
 const DIFF_COLORS = {add: 'green', del: 'red'};
@@ -755,8 +562,7 @@ function DiffBody({change, showDetail, room}) {
   const size = digits + 3;
   return (
     <Box flexDirection="column" marginY={1}>
-      {change.binary ? <Text color={WARN}>This replaces a file that is not text.</Text> : null}
-      {change.rows.length ? null : <Text dimColor>Only blank endings or line endings change.</Text>}
+      {changeWarning(change) ? <Text color={WARN}>{changeWarning(change)}</Text> : null}
       {shown.map((row, i) =>
         wrapRows(row.type === 'gap' ? g.ellipsis : visible(row.text), Math.max(8, room - size)).map((part, j) => (
           <Text key={`${i}.${j}`}>
@@ -778,7 +584,8 @@ function ApprovalBody({approval, showDetail, room}) {
   const {shown, more} = approvalLines(approval.tool, argsOf(approval), showDetail);
   const command = approval.tool === 'run_command';
   const digits = String(shown.length).length;
-  const numbered = approval.tool !== 'remember';
+  // One line on its own needs no number.
+  const numbered = !['remember', 'read_page', 'start_mcp_server'].includes(approval.tool);
   const lead = i => (command ? (i ? '  ' : '$ ') : `${numbered ? `${String(i + 1).padStart(digits)} ` : ''}${g.bar} `);
   const size = lead(0).length;
   return (
@@ -798,39 +605,19 @@ function ApprovalBody({approval, showDetail, room}) {
   );
 }
 
-function approvalTitle(tool, args, change) {
-  if (change) {
-    return [
-      change.created ? 'Create this file?' : tool === 'edit_file' ? 'Make this change?' : 'Replace this file?',
-      `${visible(args.path)} ${g.sep} ${changeCounts(change.added, change.removed).replace('Written', 'no lines changed')}`
-    ];
-  }
-  switch (tool) {
-    case 'run_command':
-      return ['Run this command?', ''];
-    case 'write_file':
-      return ['Write this file?', `${visible(args.path)} ${g.sep} ${count(String(args.content || '').replace(/\n$/, '').split('\n').length, 'line')}`];
-    case 'save_skill':
-      return ['Save this skill?', visible(args.name)];
-    case 'remember':
-      return ['Remember this?', args.scope === 'everywhere' || projectRootProblem ? 'In every project' : 'Only in this project'];
-    default:
-      return [`Allow ${toolLabel(tool, args, 40)}?`, ''];
-  }
-}
-
 export function ApprovalCard({approval, decisions, choice, showDetail}) {
   const {compact, rows, width} = useLayout();
   const args = argsOf(approval);
   const [title, about] = approvalTitle(approval.tool, args, approval.change);
   const short = compact || rows < 22;
   const room = width - 4;
+  const labels = labelsFor({tool: approval.tool, arguments: args});
 
   const options = short ? (
     <Text>
       {decisions.map((decision, i) => (
         <Text key={decision} color={i === choice ? CYAN : undefined} bold={i === choice} dimColor={i !== choice}>
-          {`${i === choice ? g.prompt : ' '} ${i + 1} ${SHORT_LABELS[decision]}  `}
+          {`${i === choice ? g.prompt : ' '} ${i + 1} ${labels.short[decision]}  `}
         </Text>
       ))}
     </Text>
@@ -838,7 +625,7 @@ export function ApprovalCard({approval, decisions, choice, showDetail}) {
     <Box flexDirection="column">
       {decisions.map((decision, i) => (
         <Text key={decision} color={i === choice ? CYAN : undefined} bold={i === choice}>
-          {`${i === choice ? g.prompt : ' '} ${i + 1}  ${APPROVAL_LABELS[decision]}`}
+          {`${i === choice ? g.prompt : ' '} ${i + 1}  ${clip(labels[decision], room - 5)}`}
         </Text>
       ))}
     </Box>
@@ -856,6 +643,31 @@ export function ApprovalCard({approval, decisions, choice, showDetail}) {
         <ApprovalBody approval={approval} showDetail={showDetail} room={room} />
       )}
       {options}
+    </Box>
+  );
+}
+
+// A question with answers to choose from. The prompt below stays open for an
+// answer of your own. Options are numbered unless what they say is a number.
+export function QuestionCard({question, options, choice, numbered = true}) {
+  const {width} = useLayout();
+  const room = width - 4;
+  const lead = i => `${i === choice ? g.prompt : ' '} ${numbered ? `${i + 1}  ` : ''}`;
+  return (
+    <Box flexDirection="column" borderStyle={g.border} borderColor={ACCENT} paddingX={1} marginBottom={1} width={width}>
+      {wrapRows(visible(question), room).map((row, i) => (
+        <Text key={i} bold>
+          {row || ' '}
+        </Text>
+      ))}
+      {options.length ? <Text> </Text> : null}
+      {options.map((option, i) =>
+        wrapRows(visible(option), room - lead(i).length).map((row, j) => (
+          <Text key={`${i}.${j}`} color={i === choice ? CYAN : undefined} bold={i === choice}>
+            {(j ? ' '.repeat(lead(i).length) : lead(i)) + row}
+          </Text>
+        ))
+      )}
     </Box>
   );
 }
@@ -962,19 +774,21 @@ export function PromptBox({status, ...props}) {
 
 // Hints from fullest to shortest. The first that fits is shown whole, so a
 // hint is never cut off halfway.
-export function hintFor(width, approval) {
-  const join = list => list.join(`  ${g.sep}  `);
-  const sets = approval
-    ? [['enter to choose', 'y yes', 'n no', 'd full view', 'esc to deny'], ['enter choose', 'd full view', 'esc deny'], ['enter choose', 'esc deny']]
-    : [['/ for commands', 'esc to stop', 'ctrl+c twice to quit'], ['/ commands', 'esc stop', '^C twice quits'], ['/ commands', 'esc stop']];
-  return sets.map(join).find(text => text.length <= width) || '';
+const HINTS = {
+  chat: [['/ for commands', 'esc to stop', 'ctrl+c twice to quit'], ['/ commands', 'esc stop', '^C twice quits'], ['/ commands', 'esc stop']],
+  approval: [['enter to choose', 'y yes', 'n no', 'd full view', 'esc to deny'], ['enter choose', 'd full view', 'esc deny'], ['enter choose', 'esc deny']],
+  question: [['up and down, then enter to choose', 'esc to close it'], ['arrows, enter choose', 'esc close'], ['enter choose', 'esc close']]
+};
+
+export function hintFor(width, kind = 'chat') {
+  return HINTS[kind].map(list => list.join(`  ${g.sep}  `)).find(text => text.length <= width) || '';
 }
 
-export function Footer({approval, notice}) {
+export function Footer({kind, notice}) {
   const {width} = useLayout();
   return (
     <Text color={notice ? WARN : undefined} dimColor={!notice}>
-      {notice ? clip(notice, width) : hintFor(width, approval)}
+      {notice ? clip(notice, width) : hintFor(width, kind)}
     </Text>
   );
 }

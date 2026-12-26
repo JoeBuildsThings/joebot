@@ -150,6 +150,26 @@ function splitTurns(messages) {
   return turns;
 }
 
+// The checklist in an update_tasks call, with anything odd left out.
+export function readTasks(args) {
+  return (Array.isArray(args?.tasks) ? args.tasks : [])
+    .filter(item => typeof item?.task === 'string' && item.task.trim())
+    .slice(0, 20)
+    .map(({task, status}) => ({task: headTail(task.replace(/\s+/g, ' ').trim(), 120), status: ['doing', 'done'].includes(status) ? status : 'waiting'}));
+}
+
+// The newest checklist in these messages, so that a task which has outgrown
+// the context still knows where it is.
+function checklist(messages) {
+  const newest = messages.flatMap(message => message.tool_calls || []).findLast(call => call.function.name === 'update_tasks');
+  try {
+    const tasks = readTasks(JSON.parse(newest.function.arguments));
+    return tasks.length ? ` Your checklist: ${tasks.map(({task, status}) => `${task} (${status})`).join('; ')}.` : '';
+  } catch {
+    return '';
+  }
+}
+
 // What a step that is left out did, one line for each call.
 function describeStep([message, ...results]) {
   return (message.tool_calls || []).map(call => {
@@ -164,10 +184,12 @@ function describeStep([message, ...results]) {
   });
 }
 
-function stepsNote(gone) {
-  return headTail(
-    `[Context note: ${gone.length} earlier steps of this task were left out to fit. Oldest first: ${gone.flat().join('; ')}. Read a file again if you need what is in it.]`,
-    STEPS_NOTE_CHARS
+function stepsNote(gone, tasks) {
+  return (
+    headTail(
+      `[Context note: ${gone.length} earlier steps of this task were left out to fit. Oldest first: ${gone.flat().join('; ')}. Read a file again if you need what is in it.`,
+      STEPS_NOTE_CHARS
+    ) + `${headTail(tasks, STEPS_NOTE_CHARS)}]`
   );
 }
 
@@ -247,13 +269,14 @@ export function fitMessages(messages, budgetTokens) {
   }
 
   const gone = [];
+  const tasks = checklist(kept);
   const leaveOut = keep => {
     const sizes = steps.map(totalTokens);
     let size = sizes.reduce((sum, item) => sum + item, 0);
     while (steps.length > keep && totalTokens(start) + size > budgetTokens) {
       gone.push(describeStep(steps.shift()));
       size -= sizes.shift();
-      task.content = `${asked}\n\n${stepsNote(gone)}`;
+      task.content = `${asked}\n\n${stepsNote(gone, tasks)}`;
     }
   };
 

@@ -125,12 +125,12 @@ export const READ_RESULT_CHARS = Math.round(Math.min(24000, Math.max(4000, Math.
 const READ_OVERHEAD_CHARS = 600;
 
 // Length of text once it is inside a JSON string, without the quotes.
-function jsonLength(text) {
+export function jsonLength(text) {
   return JSON.stringify(text).length - 2;
 }
 
 // The longest start of text whose JSON form fits in room characters.
-function fitJson(text, room) {
+export function fitJson(text, room) {
   let low = 0;
   let high = text.length;
   while (low < high) {

@@ -22,7 +22,7 @@ test('a token longer than the line stays next to its list number', () => {
 });
 
 test('tool summaries use the singular for one item', async () => {
-  const {count} = await import('../cli/tui/components.jsx');
+  const {count} = await import('../cli/describe.js');
   assert.equal(count(1, 'entry', 'entries'), '1 entry');
   assert.equal(count(14, 'entry', 'entries'), '14 entries');
   assert.equal(count(1, 'line'), '1 line');

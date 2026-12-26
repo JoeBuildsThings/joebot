@@ -1,47 +1,63 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
-import {Box, Static, useApp, useInput, usePaste, render} from 'ink';
+import {Box, Static, useApp, useInput, usePaste, useStdout, render} from 'ink';
 import {listSkills} from '../../server/ai/skills.js';
-import {listSessions, loadSession, saveSession, newSessionId, ago} from '../sessions.js';
-import {sessionKey, decisionsFor} from '../approvals.js';
+import {ago, listSessions, loadSession, sessionLine, shortPath, worksElsewhere} from '../sessions.js';
+import {QUIET_MS, sessionKey, decisionsFor} from '../approvals.js';
+import {COMMANDS, KEYS} from '../commands.js';
+import {addEvent, closeChecklist, replyText, saveChat} from '../transcript.js';
+import {costNote, mcpCommand} from '../mcp.js';
+import {closeServers, listServers, onServerChange, startServers} from '../../server/mcp/index.js';
+import {checkCommand, listCommands, onCommandEnd} from '../../server/tools/shell.js';
 import endpoint from '../../server/config/endpoint.js';
 import {g} from './glyphs.js';
 import {cleanPaste, continueLine, insert, lineEnd, lineStart, moveLine} from './editor.js';
 import {platformName, asciiOnly, dumbTerminal, projectRootProblem} from '../../server/platform.js';
 
 import {
-  COMMANDS,
-  KEYS,
   LayoutContext,
   layoutFor,
   formatTokens,
   Welcome,
   Message,
+  Note,
   Live,
   ApprovalCard,
+  QuestionCard,
   CommandMenu,
   PromptBox,
-  Footer,
-  detailOfEvent
+  Footer
 } from './components.jsx';
 
 const WELCOME = {id: 'welcome', welcome: true};
+const NO_MODEL = {provider: null, model: null};
 // Only a single word is still a command being typed.
 const typingCommand = text => /^\/\S*$/.test(text);
-function sameCall(a, b) {
-  return a.tool === b.tool && JSON.stringify(a.arguments || {}) === JSON.stringify(b.arguments || {});
-}
 
-function App() {
+const CLEAR_SCREEN = '\x1b[2J\x1b[3J\x1b[H';
+
+// An old chat as the transcript shows it, with a line that names it.
+const reopened = session => [
+  WELCOME,
+  ...session.items,
+  {id: `opened_${session.number}`, note: `Chat ${session.number}, last used ${ago(session.updated)}.`}
+];
+
+// saved is a chat to carry on with. chat is the one being written, which the
+// caller reads on exit to say how to open it again.
+function App({saved, chat, quietMs}) {
   const {exit} = useApp();
+  const {stdout} = useStdout();
 
-  const [items, setItems] = useState([WELCOME]);
+  const [items, setItems] = useState(() => (saved ? reopened(saved) : [WELCOME]));
   const [epoch, setEpoch] = useState(0);
-  const [size, setSize] = useState({columns: process.stdout.columns, rows: process.stdout.rows});
+  const [size, setSize] = useState({columns: stdout.columns, rows: stdout.rows});
   const layout = useMemo(() => layoutFor(size.columns, size.rows), [size]);
   const [live, setLive] = useState(null);
   const [agent, setAgent] = useState(null);
-  const [loadError, setLoadError] = useState('');
-  const [meta, setMeta] = useState({provider: null, model: null});
+  const [meta, setMeta] = useState(saved?.meta || NO_MODEL);
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const liveRef = useRef(null);
   const metaRef = useRef(meta);
   metaRef.current = meta;
   const [editor, setEditor] = useState({text: '', cursor: 0});
@@ -52,6 +68,8 @@ function App() {
   const quitArmed = useRef(0);
   const [stream, setStream] = useState('');
   const [approval, setApproval] = useState(null);
+  const [question, setQuestion] = useState(null);
+  const [running, setRunning] = useState(0);
   const [choice, setChoice] = useState(0);
   const [showDetail, setShowDetail] = useState(false);
 
@@ -60,15 +78,25 @@ function App() {
   // before React re-renders. choiceRef mirrors choice for the same reason.
   const approvalRef = useRef(null);
   const choiceRef = useRef(0);
+  // The open question, with resolve to answer it. Kept in a ref for the same
+  // reason as the approval.
+  const questionRef = useRef(null);
+  // When a card opened, when a key last came, and whether the keys are an
+  // answer to it by now.
+  const openedAt = useRef(0);
+  const keyAt = useRef(0);
+  const answering = useRef(false);
   const bufRef = useRef('');
   const events = useRef([]);
   const session = useRef(new Set());
   const history = useRef([]);
-  const sessionRef = useRef({id: newSessionId(), created: Date.now()});
   const histIndex = useRef(-1);
   const busyRef = useRef(false);
   const interrupted = useRef(false);
   const agentRef = useRef(null);
+  // The agent loads after the first picture is up, and what is typed before
+  // then waits for this promise of it.
+  const loading = useRef(null);
   const dirty = useRef(false);
 
   const matches = useMemo(
@@ -88,53 +116,152 @@ function App() {
     setItems(previous => [...previous, {id, input: label, reply}]);
   }
 
-  useEffect(() => {
-    let mounted = true;
+  const countRunning = () => setRunning(listCommands().filter(command => command.running).length);
 
-    import('../agent.js')
-      .then(module => {
-        if (!mounted) {
+  // A command in the background can end at any moment. The person sees it, and
+  // the model hears of it with the next message.
+  useEffect(
+    () =>
+      onCommandEnd(({id, command, exitCode, told}) => {
+        countRunning();
+        if (told) {
           return;
         }
+        const name = command.replace(/\s+/g, ' ').slice(0, 80);
+        tell(`Command ${id} ended with exit code ${exitCode}: ${name}`);
+        agentRef.current?.note(`Command ${id} in the background (${name}) ended with exit code ${exitCode}. check_command shows what it printed.`);
+      }),
+    []
+  );
 
+  // Keys that come while a word is being typed belong to the message. After a
+  // pause they answer the card that is open, until it closes.
+  function isAnswer() {
+    const now = Date.now();
+    answering.current ||= now - Math.max(openedAt.current, keyAt.current) >= quietMs;
+    keyAt.current = now;
+    return answering.current;
+  }
+
+  function opened() {
+    openedAt.current = Date.now();
+    answering.current = false;
+  }
+
+  // Shows an approval card and returns once, session or deny. Without a key
+  // there is no yes for the session.
+  function showCard(request, key) {
+    return new Promise(resolve => {
+      opened();
+      resolver.current = {resolve};
+      approvalRef.current = {...request, key};
+      choiceRef.current = 0;
+      setChoice(0);
+      setShowDetail(false);
+      setApproval({...request, key});
+    });
+  }
+
+  function tell(note) {
+    setItems(previous => [...previous, {id: `note_${Date.now()}_${Math.random()}`, note}]);
+  }
+
+  // MCP servers start beside the chat, and only what needs the user is said.
+  useEffect(() => {
+    const told = new Set();
+    const forget = onServerChange(server => {
+      const note = server.state === 'failed' ? `MCP server ${server.name}: ${server.problem}` : server.state === 'on' ? costNote(server) : null;
+      if (note && !told.has(note)) {
+        told.add(note);
+        tell(note);
+      }
+    });
+    startServers()
+      .then(() => {
+        const waiting = listServers().filter(server => server.state === 'waiting').map(server => server.name);
+        if (waiting.length) {
+          tell(
+            `.mcp.json here names ${waiting.length === 1 ? 'an MCP server that has not run' : 'MCP servers that have not run'}: ${waiting.join(', ')}. ` +
+              `/mcp start ${waiting[0]} shows what it would run, and asks.`
+          );
+        }
+      })
+      .catch(error => tell(`MCP servers could not be started: ${error.message}`));
+    return forget;
+  }, []);
+
+  // Shows a question and returns the answer, or null when it is closed.
+  function ask(request) {
+    return new Promise(resolve => {
+      opened();
+      questionRef.current = {...request, resolve};
+      choiceRef.current = 0;
+      setChoice(0);
+      setQuestion(request);
+    });
+  }
+
+  function answerQuestion(answer) {
+    const open = questionRef.current;
+    questionRef.current = null;
+    setQuestion(null);
+    setEditor({text: '', cursor: 0});
+    open?.resolve(answer);
+  }
+
+  // The prompt stays open for an answer of your own, so once something is
+  // typed there, every key but Esc belongs to it. Returns true for a key that
+  // was meant for the question.
+  function handleQuestionKey(ch, key) {
+    const {options, numbered = true} = questionRef.current;
+    const typed = Boolean(editor.text);
+    const move = step => {
+      choiceRef.current = (choiceRef.current + step + options.length) % options.length;
+      setChoice(choiceRef.current);
+    };
+    if (key.ctrl && ch === 'c') {
+      answerQuestion(null);
+      interrupt();
+    } else if (key.escape) {
+      if (typed) {
+        setEditor({text: '', cursor: 0});
+      } else {
+        answerQuestion(null);
+      }
+    } else if (typed || !options.length) {
+      return false;
+    } else if (key.upArrow) {
+      move(-1);
+    } else if (key.downArrow || key.tab) {
+      move(1);
+    } else if (key.return) {
+      answerQuestion(options[choiceRef.current]);
+    } else if (numbered && /^[1-9]$/.test(ch) && options[ch - 1]) {
+      answerQuestion(options[ch - 1]);
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  useEffect(() => {
+    loading.current = import('../agent.js')
+      .then(module => {
         const Agent = module.default || module;
 
         const instance = new Agent({
           onTool(event) {
-            const list = [...events.current];
+            let list = events.current;
 
             if (event.phase === 'requested' && bufRef.current.trim()) {
-              list.push({phase: 'note', text: bufRef.current.trim()});
+              list = addEvent(list, {phase: 'note', text: bufRef.current.trim()});
               bufRef.current = '';
               setStream('');
             }
 
-            if (event.phase === 'completed' || event.phase === 'denied') {
-              let index = -1;
-              for (let i = list.length - 1; i >= 0; i--) {
-                if (list[i].phase === 'requested' && sameCall(list[i], event)) {
-                  index = i;
-                  break;
-                }
-              }
-              if (index < 0) {
-                for (let i = list.length - 1; i >= 0; i--) {
-                  if (list[i].phase === 'requested' && list[i].tool === event.tool) {
-                    index = i;
-                    break;
-                  }
-                }
-              }
-              if (index >= 0) {
-                list[index] = event;
-              } else {
-                list.push(event);
-              }
-            } else {
-              list.push(event);
-            }
-
+            list = addEvent(list, event);
             events.current = list;
+            countRunning();
             setLive(previous => (previous ? {...previous, events: list} : previous));
           },
 
@@ -146,34 +273,38 @@ function App() {
             bufRef.current = '';
           },
 
+          askUser: ask,
+          onProgress: () => persist({...liveRef.current, events: events.current}),
+
           async approveTool(request) {
             const key = sessionKey(request);
             if (key && session.current.has(key)) {
               return true;
             }
-            return new Promise(resolve => {
-              resolver.current = {resolve, key};
-              approvalRef.current = {...request, key};
-              choiceRef.current = 0;
-              setChoice(0);
-              setShowDetail(false);
-              setApproval({...request, key});
-            });
+            const decision = await showCard(request, key);
+            if (decision === 'session' && key) {
+              session.current.add(key);
+            }
+            return decision !== 'deny';
           }
         });
 
+        instance.messages = saved?.messages || [];
         agentRef.current = instance;
         setAgent(instance);
-      })
-      .catch(error => {
-        setLoadError(error.message);
-        setAgent(null);
+        return instance;
       });
-
-    return () => {
-      mounted = false;
-    };
+    // Told when it is needed, by theAgent.
+    loading.current.catch(() => {});
   }, []);
+
+  async function theAgent() {
+    try {
+      return await loading.current;
+    } catch (error) {
+      throw new Error(`JOEBOT could not load its agent: ${error.message}. Run npm ci in the joebot folder, then start it again.`);
+    }
+  }
 
   useEffect(() => {
     if (!busy) {
@@ -190,79 +321,56 @@ function App() {
   // the Termux keyboard opening, just re-renders the live area.
   useEffect(() => {
     let timer = null;
-    let lastColumns = process.stdout.columns;
+    let lastColumns = stdout.columns;
     const onResize = () => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        const next = {columns: process.stdout.columns, rows: process.stdout.rows};
+        const next = {columns: stdout.columns, rows: stdout.rows};
         if (next.columns !== lastColumns) {
           lastColumns = next.columns;
-          process.stdout.write('\x1b[2J\x1b[3J\x1b[H');
+          stdout.write(CLEAR_SCREEN);
           setEpoch(value => value + 1);
         }
         setSize(next);
       }, 120);
     };
-    process.stdout.on('resize', onResize);
+    stdout.on('resize', onResize);
     return () => {
       clearTimeout(timer);
-      process.stdout.off('resize', onResize);
+      stdout.off('resize', onResize);
     };
   }, []);
 
-  function shrinkArgs(args) {
-    const out = {};
-    for (const [key, value] of Object.entries(args || {})) {
-      out[key] =
-        typeof value === 'string' && value.length > 200
-          ? value.slice(0, 200) + '...'
-          : value;
-    }
-    return out;
-  }
-
-  function compactItem(item) {
-    return {
-      id: item.id,
-      input: item.input,
-      reply: item.reply,
-      events: (item.events || []).map(event =>
-        event.phase === 'note'
-          ? {phase: 'note', text: event.text}
-          : {
-              phase: event.phase,
-              tool: event.tool,
-              arguments: shrinkArgs(event.arguments),
-              detail: detailOfEvent(event)
-            }
-      )
-    };
-  }
-
-  function persist(list) {
-    const target = agentRef.current;
-    const real = list.filter(item => !item.welcome && item.input);
-    if (!target || !real.length) {
-      return;
-    }
-    const problem = saveSession({
-      id: sessionRef.current.id,
-      created: sessionRef.current.created,
-      title: String(real[0].input).replace(/\s+/g, ' ').slice(0, 48),
-      meta: metaRef.current,
-      messages: target.messages,
-      items: real.map(compactItem)
-    });
+  // live is the message still being worked on.
+  function persist(live = null) {
+    const {problem, forkedFrom} = saveChat(chat, {items: itemsRef.current, live, messages: agentRef.current?.messages, meta: metaRef.current});
     if (problem) {
       flash(`Chat not saved: ${problem}`);
+    } else if (forkedFrom) {
+      tell(`Chat ${forkedFrom} is open in another window and changed there, so from here on this one is chat ${chat.number}.`);
     }
+  }
+
+  // Clears the screen and shows this chat instead, or an empty one.
+  function show(session = null) {
+    stdout.write(CLEAR_SCREEN);
+    agentRef.current?.clear();
+    if (session && agentRef.current) {
+      agentRef.current.messages = session.messages;
+    }
+    Object.assign(chat, {number: session?.number, updated: session?.updated, created: session?.created || Date.now()});
+    if (session) {
+      setMeta(session.meta || NO_MODEL);
+    }
+    setItems(session ? reopened(session) : [WELCOME]);
+    setEpoch(value => value + 1);
   }
 
   // Save after a finished turn lands in items, outside any state updater.
   useEffect(() => {
     if (dirty.current) {
       dirty.current = false;
-      persist(items);
+      persist();
     }
   }, [items]);
 
@@ -272,13 +380,7 @@ function App() {
     approvalRef.current = null;
     setApproval(null);
     setShowDetail(false);
-    if (!pending) {
-      return;
-    }
-    if (decision === 'session' && pending.key) {
-      session.current.add(pending.key);
-    }
-    pending.resolve(decision !== 'deny');
+    pending?.resolve(decision);
   }
 
   const decisions = decisionsFor(approval?.key);
@@ -294,20 +396,24 @@ function App() {
   function handleApprovalKey(ch, key) {
     const options = decisionsFor(approvalRef.current?.key);
     const c = ch.toLowerCase();
-    if (key.upArrow) {
+    if (key.escape) {
+      answer('deny');
+    } else if (key.ctrl && c === 'c') {
+      answer('deny');
+      interrupt();
+    } else if (key.ctrl || key.meta) {
+      return;
+    } else if (key.upArrow) {
       moveChoice(-1);
     } else if (key.downArrow || key.tab) {
       moveChoice(1);
     } else if (key.return) {
       answer(options[choiceRef.current]);
-    } else if (key.ctrl && c === 'c') {
-      answer('deny');
-      interrupt();
     } else if (c === 'y' || c === '1') {
       answer('once');
     } else if ((c === 'a' || c === '2') && options.includes('session')) {
       answer('session');
-    } else if (c === 'n' || c === String(options.length) || key.escape) {
+    } else if (c === 'n' || c === String(options.length)) {
       answer('deny');
     } else if (c === 'd') {
       setShowDetail(value => !value);
@@ -333,9 +439,9 @@ function App() {
     flash('Press Ctrl+C again to quit.');
   }
 
-  function flash(text) {
+  function flash(text, ms = 2000) {
     setNotice(text);
-    setTimeout(() => setNotice(current => (current === text ? '' : current)), 2000);
+    setTimeout(() => setNotice(current => (current === text ? '' : current)), ms).unref();
   }
 
   function interrupt() {
@@ -347,9 +453,19 @@ function App() {
   }
 
   useInput((ch, key) => {
-      if (approvalRef.current) {
+      const answers = isAnswer() || key.escape || (key.ctrl && ch === 'c');
+      if (approvalRef.current && answers) {
         handleApprovalKey(ch, key);
         return;
+      }
+      if (questionRef.current && answers && handleQuestionKey(ch, key)) {
+        return;
+      }
+      if (!answers && (approvalRef.current || questionRef.current)) {
+        flash('Typed into your message. Pause, then answer.', 3000);
+        if (key.return) {
+          return;
+        }
       }
 
       if (key.ctrl) {
@@ -489,12 +605,16 @@ function App() {
   }
 
   async function runCommand(command, arg = '') {
+    if (['/plan', '/go', '/new', '/clear', '/resume', '/model'].includes(command)) {
+      try {
+        await theAgent();
+      } catch (error) {
+        say(command, error.message);
+        return;
+      }
+    }
     switch (command) {
       case '/plan':
-        if (!agentRef.current) {
-          say(command, 'Still starting up. Try again in a second.');
-          return;
-        }
         if (['on', 'off'].includes(arg.toLowerCase()) || !arg) {
           const on = arg ? arg.toLowerCase() === 'on' : !agentRef.current.planMode;
           setPlanMode(on);
@@ -554,75 +674,83 @@ function App() {
         exit();
         return;
 
+      case '/new':
       case '/clear':
-        process.stdout.write('\x1b[2J\x1b[3J\x1b[H');
-        if (agent?.clear) agent.clear();
-        // new session on clear
-        sessionRef.current = {id: newSessionId(), created: Date.now()};
-        setItems([WELCOME]);
-        setEpoch(value => value + 1);
+        show();
         return;
 
       case '/chats': {
-        const list = listSessions().slice(0, 12);
+        const list = listSessions(12);
         say(
           command,
           list.length
-            ? list
-                .map(
-                  (s, i) =>
-                    `${String(i + 1).padStart(2)}. ${s.title} (${ago(s.updated)}, ${s.count} turns${s.source === 'web' ? ', web' : ''})`
-                )
-                .join('\n') + '\n\nReopen one with /resume 1.'
-            : 'No saved chats yet. Each chat saves after every reply.'
+            ? `${list.map(sessionLine).join('\n')}\n\nReopen one with /resume and its number.`
+            : 'No saved chats yet. Each one saves by itself as you go.'
+        );
+        return;
+      }
+
+      case '/running': {
+        const [, stop] = arg.match(/^stop\s+(\d+)$/i) || [];
+        if (stop) {
+          try {
+            await checkCommand({id: stop, stop: true});
+            countRunning();
+            agentRef.current?.note(`The user stopped command ${stop} in the background.`);
+            say(command, `Stopped command ${stop}.`);
+          } catch (error) {
+            say(command, error.message);
+          }
+          return;
+        }
+        const list = listCommands();
+        say(
+          command,
+          list.length
+            ? `${list.map(item => `${item.id}. ${item.command} (${item.running ? `${item.seconds}s` : 'ended'})`).join('\n')}\n\nEnd one with /running stop and its number. All of them end when you quit.`
+            : 'No command is running in the background.'
         );
         return;
       }
 
       case '/resume': {
-        const list = listSessions();
-        const pick = /^\d+$/.test(arg)
-          ? list[Number(arg) - 1]
-          : list.find(s => arg && s.id.startsWith(arg));
-        const target = agentRef.current;
-        if (!pick) {
-          say(command, 'Choose a chat number from /chats, for example /resume 1.');
+        if (!arg) {
+          const list = listSessions(8);
+          if (!list.length) {
+            say(command, 'No saved chats yet. Each one saves by itself as you go.');
+            return;
+          }
+          const lines = list.map(sessionLine);
+          const choosing = ask({question: 'Which chat?', options: lines, numbered: false, own: 'Or type a chat number'});
+          // The user opened this list, so the next key is meant for it.
+          answering.current = true;
+          const answer = await choosing;
+          if (!answer) {
+            return;
+          }
+          arg = String(list[lines.indexOf(answer)]?.number ?? answer);
+        }
+        if (!/^\d+$/.test(arg)) {
+          say(command, `${arg} is not a chat number. /chats lists them.`);
           return;
         }
-        if (!target) {
-          say(command, 'Still starting up. Try again in a second.');
+        const session = loadSession(arg);
+        if (!session) {
+          say(command, `There is no chat ${arg}. /chats lists the ones you have.`);
           return;
         }
-        const data = loadSession(pick.id);
-        if (!data) {
-          say(command, 'That chat file is missing or damaged, so it cannot be opened.');
+        if (worksElsewhere(session)) {
+          say(command, `Chat ${session.number} works in ${shortPath(session.folder)}. Quit, then open it there with:\njoebot --session ${session.number}`);
           return;
         }
-        process.stdout.write('\x1b[2J\x1b[3J\x1b[H');
-        target.messages = Array.isArray(data.messages) ? data.messages : [];
-        sessionRef.current = {id: data.id, created: data.created || Date.now()};
-        setMeta(data.meta || {provider: null, model: null});
-        setItems([WELCOME, ...(data.items || [])]);
-        setEpoch(value => value + 1);
+        show(session);
         return;
       }
-
-      case '/new':
-        process.stdout.write('\x1b[2J\x1b[3J\x1b[H');
-        if (agent?.clear) agent.clear();
-        sessionRef.current = {id: newSessionId(), created: Date.now()};
-        setItems([WELCOME]);
-        setEpoch(value => value + 1);
-        return;
 
       case '/model': {
         const {listModels} = await import('../../server/ai/router.js');
         const list = listModels();
         const target = agentRef.current;
-        if (!target) {
-          say(command, 'Still starting up. Try again in a second.');
-          return;
-        }
         if (!arg) {
           const pinned = target.preferred;
           const order = pinned ? [pinned, ...list.filter(item => item.model !== pinned.model)] : list;
@@ -699,7 +827,8 @@ function App() {
       case '/status':
         say(
           command,
-          `Model: ${meta.model || 'none yet, send a message first'}\n` +
+          `Chat: ${chat.number || 'none yet, it gets a number with your first message'}\n` +
+            `Model: ${meta.model || 'none yet, send a message first'}\n` +
             `Service: ${endpoint.name}${endpoint.openrouter && !endpoint.allowPaid ? ', free models only' : ''}\n` +
             `Context: about ${formatTokens(agent?.getContextTokens?.() || 0)} tokens in ${agent?.getContextSize?.() || 0} messages. Older turns are trimmed automatically.`
         );
@@ -712,9 +841,10 @@ function App() {
           const registry = module.tools || {};
           const rows = Object.entries(registry).map(
             ([name, tool]) =>
-              `${name.padEnd(16)} ${tool.requiresApproval ? 'asks first' : 'runs without asking'}`
+              `${name.padEnd(16)} ${tool.asks || (tool.requiresApproval ? 'asks first' : 'runs without asking')}`
           );
-          let reply = rows.length ? rows.join('\n') : 'No tools are available.';
+          rows.push(...listServers().filter(server => server.state === 'on').map(server => `${server.name.padEnd(16)} ${server.count} tools over MCP, each asks first`));
+          let reply = rows.join('\n');
           if (command === '/permissions') {
             const allowed = [...session.current];
             reply += '\n\nApproved for this session:\n' + (allowed.length ? allowed.join('\n') : 'nothing yet');
@@ -723,6 +853,21 @@ function App() {
         } catch (error) {
           say(command, `Could not load the tool list: ${error.message}`);
         }
+        return;
+
+      case '/mcp':
+        try {
+          say(
+            command,
+            await mcpCommand(arg, {
+              confirm: request => showCard(request, 'folder'),
+              onStart: name => flash(`Starting ${name}. The first time can take a minute.`, 60000)
+            })
+          );
+        } catch (error) {
+          say(command, error.message);
+        }
+        setNotice('');
         return;
 
       case '/revoke':
@@ -741,8 +886,8 @@ function App() {
 
       case '/doctor': {
         const has = name => Boolean(process.env[name]);
-        const cols = process.stdout.columns || 0;
-        const rows = process.stdout.rows || 0;
+        const cols = stdout.columns || 0;
+        const rows = stdout.rows || 0;
         say(
           command,
           [
@@ -768,6 +913,10 @@ function App() {
   async function submit(raw = editor.text) {
     let text = raw.trim();
 
+    if (text && questionRef.current) {
+      answerQuestion(text);
+      return;
+    }
     if (!text || busyRef.current) {
       return;
     }
@@ -799,36 +948,24 @@ function App() {
   // shown is what the transcript prints, and said is what a web search uses,
   // when the model gets more than what was typed.
   async function send(text, {shown = text, said = text, readOnly = false} = {}) {
-    if (!agent) {
-      say(
-        shown,
-        loadError
-          ? `JOEBOT could not start its agent: ${loadError}. Fix that, then restart JOEBOT.`
-          : 'Still starting up. Try again in a second.'
-      );
-      return;
-    }
-
     const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
     events.current = [];
     interrupted.current = false;
     busyRef.current = true;
     setBusy(true);
+    liveRef.current = {id, input: shown};
     setLive({id, input: shown, events: []});
 
     let reply = '';
     try {
-      const result = await agent.ask(text, {readOnly, said});
+      const target = await theAgent();
+      const result = interrupted.current ? {reply: 'Stopped.', stopped: true} : await target.ask(text, {readOnly, said});
       setMeta(previous => ({
         provider: result.provider || previous.provider,
         model: result.model || previous.model
       }));
-      reply = result.reply || 'The model sent an empty reply. Try again, or switch model with /model.';
-      if (result.notice) {
-        // Close a code block that was cut in half, or the notice lands in it.
-        const open = (reply.match(/^\s*```/gm) || []).length % 2;
-        reply += `${open ? '\n```' : ''}\n\n${result.notice}`;
-      }
+      reply = replyText(result);
+      events.current = closeChecklist(events.current, result);
     } catch (error) {
       reply = error.name === 'AbortError' ? 'Stopped.' : `Could not finish: ${error.message}`;
     } finally {
@@ -846,7 +983,8 @@ function App() {
   const status = [
     meta.model ? (layout.compact ? meta.model.split('/').pop() : meta.model) : endpoint.name,
     tokens ? `${formatTokens(tokens)} ctx` : null,
-    planning ? (layout.compact ? 'plan' : 'plan mode') : null
+    planning ? (layout.compact ? 'plan' : 'plan mode') : null,
+    running ? `${running} running` : null
   ]
     .filter(Boolean)
     .join(layout.compact ? ' ' : ` ${g.sep} `);
@@ -857,16 +995,18 @@ function App() {
         <Static key={epoch} items={items}>
           {item => (
             <Box key={item.id} flexDirection="column">
-              {item.welcome ? <Welcome /> : <Message item={item} />}
+              {item.welcome ? <Welcome /> : item.note ? <Note text={item.note} /> : <Message item={item} />}
             </Box>
           )}
         </Static>
 
-        {live ? <Live item={live} paused={Boolean(approval)} text={stream} /> : null}
+        {live ? <Live item={live} paused={Boolean(approval || question)} text={stream} /> : null}
 
         {approval ? (
           <ApprovalCard approval={approval} decisions={decisions} choice={choice} showDetail={showDetail} />
         ) : null}
+
+        {question ? <QuestionCard {...question} choice={choice} /> : null}
 
         <PromptBox
           status={status}
@@ -874,52 +1014,74 @@ function App() {
           cursor={editor.cursor}
           active={!approval}
           tight={busy || Boolean(approval)}
-          placeholder={approval ? 'Answer the question above first' : busy ? 'Working. Type ahead, or press Esc to stop' : 'Message JOEBOT'}
+          placeholder={
+            approval
+              ? 'Answer the question above first'
+              : question
+                ? question.own || 'Or type your own answer'
+                : busy
+                  ? 'Working. Type ahead, or press Esc to stop'
+                  : 'Message JOEBOT'
+          }
         />
 
         {matches.length && !approval && !notice ? (
           <CommandMenu matches={matches} selected={selected} />
         ) : (
-          <Footer approval={Boolean(approval)} notice={notice} />
+          <Footer kind={approval ? 'approval' : question ? 'question' : 'chat'} notice={notice} />
         )}
       </Box>
     </LayoutContext.Provider>
   );
 }
 
-const app = render(<App />, {exitOnCtrlC: false});
+// Puts the screen up. Tests pass a pretend terminal in streams.
+export function draw(saved = null, {quietMs = QUIET_MS, ...streams} = {}) {
+  const chat = {number: saved?.number, updated: saved?.updated, created: saved?.created || Date.now()};
+  return {chat, app: render(<App saved={saved} chat={chat} quietMs={quietMs} />, {exitOnCtrlC: false, ...streams})};
+}
 
-// Leave the terminal usable however JOEBOT ends: cooked mode, cursor shown.
-function restoreTerminal() {
-  try {
-    if (process.stdin.isTTY) {
-      process.stdin.setRawMode(false);
+export async function run(saved) {
+  const {app, chat} = draw(saved);
+
+  // Leave the terminal usable however JOEBOT ends: cooked mode, cursor shown.
+  const restoreTerminal = () => {
+    try {
+      if (process.stdin.isTTY) {
+        process.stdin.setRawMode(false);
+      }
+    } catch {}
+    process.stdout.write('\x1b[?25h');
+  };
+  const sayHowToReturn = () => {
+    if (chat.number) {
+      console.log(`To carry on with this chat: joebot --session ${chat.number}`);
     }
-  } catch {}
-  process.stdout.write('\x1b[?25h');
-}
-
-function crash(error) {
-  try {
-    app.unmount();
-  } catch {}
-  restoreTerminal();
-  console.error('JOEBOT crashed:', error?.stack || error);
-  process.exit(1);
-}
-
-process.on('uncaughtException', crash);
-process.on('unhandledRejection', crash);
-
-for (const signal of ['SIGTERM', 'SIGHUP']) {
-  process.on(signal, () => {
-    app.unmount();
+  };
+  const crash = error => {
+    try {
+      app.unmount();
+    } catch {}
     restoreTerminal();
-    process.exit(0);
-  });
-}
+    console.error('JOEBOT crashed:', error?.stack || error);
+    sayHowToReturn();
+    process.exit(1);
+  };
 
-app.waitUntilExit().then(() => {
+  process.on('uncaughtException', crash);
+  process.on('unhandledRejection', crash);
+  for (const signal of ['SIGTERM', 'SIGHUP']) {
+    process.on(signal, () => {
+      app.unmount();
+      restoreTerminal();
+      process.exit(0);
+    });
+  }
+
+  await app.waitUntilExit();
   restoreTerminal();
+  sayHowToReturn();
+  // Servers get a moment to finish, and are ended if they do not.
+  await Promise.race([closeServers(), new Promise(resolve => setTimeout(resolve, 1500))]);
   process.exit(0);
-});
+}

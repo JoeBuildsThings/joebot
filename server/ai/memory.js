@@ -10,7 +10,7 @@ import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {fileURLToPath} from 'url';
-import {homeDir, isWindows, projectRoot, projectRootProblem} from '../platform.js';
+import {homeDir, isWindows, personalFolder, projectRoot, projectRootProblem} from '../platform.js';
 import {holdsSecret} from '../tools/shell.js';
 
 const MAX_FACT_CHARS = 500;
@@ -18,8 +18,6 @@ const MAX_FACT_CHARS = 500;
 // file and are only left out of the prompt.
 const MAX_LIST_CHARS = 4000;
 
-// JOEBOT_DATA_DIR lets tests use a scratch folder instead of the real one.
-const base = () => process.env.JOEBOT_DATA_DIR || path.join(homeDir, '.joebot');
 const oldFile = () =>
   path.join(process.env.JOEBOT_DATA_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'data'), 'profile.json');
 
@@ -84,14 +82,14 @@ function projectKey(project) {
 
 // The lists that apply here. Started in the home folder there is no project.
 function places(start = projectRoot) {
-  const everywhere = {scope: 'everywhere', title: 'About you, in every project', file: path.join(base(), 'memory', 'MEMORY.md')};
+  const everywhere = {scope: 'everywhere', title: 'About you, in every project', file: path.join(personalFolder(), 'memory', 'MEMORY.md')};
   if (start === projectRoot && projectRootProblem) {
     return [everywhere];
   }
   const project = findProject(start);
   return [
     everywhere,
-    {scope: 'project', title: `Only in ${project}`, file: path.join(base(), 'projects', projectKey(project), 'memory', 'MEMORY.md')}
+    {scope: 'project', title: `Only in ${project}`, folder: project, file: path.join(personalFolder(), 'projects', projectKey(project), 'memory', 'MEMORY.md')}
   ];
 }
 
