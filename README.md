@@ -10,7 +10,7 @@ It runs on free models by default, or on any key you already have.
 
 I built it because I wanted something that works like Claude Code and Codex, but on whatever API I have. I guess I just needed a terminal guy.
 
-![A Joebot session: it finds a coupon bug, shows the edit as a diff, waits for y, then runs the tests](assets/demo.gif)
+![A Joebot session: it finds a coupon bug, shows the edit as a diff, waits for y and runs the tests. After quitting, joebot --session 10001 opens the same chat again](assets/demo.gif)
 
 <sub>The real terminal app, recorded with scripted model replies.</sub>
 
@@ -63,7 +63,7 @@ git diff | joebot -p "write a commit message for this"
 
 `joebot --web` opens the same agent and the same chats on a page that only your machine can reach. You see each step, and every change waits for you as a diff.
 
-![The Joebot page: a message about a wrong total, the steps taken for it, and the change as a diff with two buttons, Yes this time and No](assets/web.png)
+![The Joebot page working on the same bug: the steps so far, a checklist, and the change as a diff with two buttons, Yes this time and No](assets/web.png)
 
 ## With other tools
 
